@@ -46,15 +46,18 @@ Replace the example path with your local folder. Alternatively put that folder a
 
 Combat is a guided basic attack using server stats, monster HP and Preservation's death and quest credit logic. Enemies do not fight back. Only the tutorial's forward dialogue branches and selected NPCs are interactive. City quests and travel beyond the Lyceum are outside this test.
 
-## Test two players in Angel Lyceum (M01 and M02)
+## Test two players in Angel Lyceum (M01–M03)
 
 1. Start one server. Open [the local game](http://127.0.0.1:8095) in a normal window and the same URL in a private window or another browser profile. Two normal tabs share a cookie. Two private windows may also share one.
 2. Create characters with different names and professions. Finish both tutorials. Guide Palace and Fighting Palace stay private, including monsters, kills and rewards.
 3. Keep the first player near the Lyceum entrance. When the second finishes loading, look for both names and appearances in each window. The second arrival should stand a few tiles from the first.
-4. Walk a short distance in one window and watch from the other. Refresh the moving player's window. Both players should see the returning character once, at the last destination accepted by the server. Repeat with the other window.
-5. **Restart** removes only that character. The other player stays in the city. A second tab in the same profile should report that the player is already active.
+4. Walk a short distance in one window and watch from the other. Refresh the moving player's window. The same city walk should finish on its original schedule. Repeat with the other window.
+5. Stand several tiles apart. Pick the same free spot between the players and click it in both windows. The first valid request reserves the path. Both windows should show one player arriving there and the other staying put. Try walking through the winner to a point beyond them. The server should reject that route.
+6. **Restart** removes only that character. The other player stays in the city. A second tab in the same profile should report that the player is already active.
 
-If an older build left outdated map data in the browser cache, reload with **Ctrl+F5**. Movement still accepts the destination before the animation finishes. Travel timing and competition for a tile are planned for M03.
+Movement runs at six tiles per second. Wait for the current walk to finish before choosing a new destination. The server reserves the entire city path until arrival, including diagonal corners. Paths that overlap at different times can still conflict. The server also checks walls and the 256-tile travel limit. If the browser still shows an earlier build, use **Ctrl+F5**.
+
+Guide actions can walk you into range automatically. Dialogue, purchases and attacks take effect only once the server checks the target again within one tile. Refreshing during a private approach cancels it. Select the action again to retry.
 
 A temporary browser cookie identifies each player on the same host and port. Keep the private browsing session open to retain its cookie. The server keeps disconnected players in memory for 30 minutes. Losing the cookie prevents access to that character. Stopping Python clears all players. This build has no accounts or persistent saves.
 
@@ -62,6 +65,7 @@ A temporary browser cookie identifies each player on the same host and port. Kee
 
 - **setup_local.py** mounts the local packs in numerical patch order, prepares a private server copy, copies lookup databases and extracts settings under the ignored .runtime directory. It shares the browser collision mask with Preservation and flips tile Y between coordinate systems. No client files, gameplay databases or generated caches are committed to this repository.
 - **bridge.py** uses Preservation's character factory, Session, Servidor handlers and spawn packets. It translates a small allowlist of web actions into native calls. The browser receives stage, entity, movement, appearance and guide updates. The adapter controls lesson order, appearance, guided walking and simplified attacks.
+- **movement.py** validates the path against Preservation’s collision grid and tracks travel with a monotonic clock. **bridge.py** reserves city tiles on one event loop. The adapter in **run.py** disables REMAO’s immediate local walking and automatic retries when serving the pinned scene module. Neither submodule is modified.
 - **web/session.js** adds the scene ID to game input and numbers movement requests. Once REMAO loads the floor, collision mask and objects, the browser confirms the map revision. The server admits the current scene and exchanges avatars with active city players.
 - **player_sessions.py** grants one active connection per player. A reconnect keeps the character and room and gets a new connection and scene. The browser sends its random HttpOnly session cookie only on the WebSocket path.
 - **run.py** serves the three maps and REMAO modules on loopback. It does not start Preservation's standalone TCP, file or patch services. Keep this prototype local and use only trusted client files.
@@ -83,23 +87,25 @@ $env:AO_CLIENT = "C:\Games\Angels Online"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ~~~
 
-The suite checks native map-ready ordering, city admission, stale input, connection ownership, session expiry, combat isolation, all four professions, server-side equipment and purchase results, the optional tutor, invalid actions, reconnects, movement validation, two kills and arrival on stage 41 at native tile (152, 74).
+The suite checks both race orders, travel deadlines, blocked corners, stalled readers, native map-ready ordering, city admission, stale input, connection ownership, session expiry, combat isolation, all four professions, server-side equipment and purchase results, the optional tutor, invalid actions, reconnects, movement validation, two kills and arrival on stage 41 at native tile (152, 74).
 
 For the optional Chromium tests, start the local server and leave the city empty. In a second terminal with the Python environment active, run the following.
 
 ~~~sh
 python -m pip install playwright
 python -m playwright install chromium
-python tests/verify_m02.py
+python tests/verify_m03.py
 python tests/verify_m01.py
 python tests/browser_smoke.py
 ~~~
 
-The [M02 verifier](tests/verify_m02.py) delays one map download to check admission. It checks both avatars, movement, reconnects and removal on restart. In PowerShell with Playwright installed, run it from a second terminal.
+The [M03 verifier](tests/verify_m03.py) includes [M02](tests/verify_m02.py) admission, visibility and reconnect checks. Two Chromium profiles complete their tutorials, race five tiles to the same destination, then try an occupied tile and blocked ground. Either character can win. Run this in a second PowerShell terminal with Playwright installed while the server is running and the city is empty.
 
 ~~~powershell
-.\.venv\Scripts\python.exe tests\verify_m02.py
+.\.venv\Scripts\python.exe tests\verify_m03.py
 ~~~
+
+A successful run prints **M03 browser verification passed.** The reported time includes movement, browser scheduling and local network delay.
 
 The [M01 verifier](tests/verify_m01.py) checks duplicate tabs, reconnects and character replacement with two independent players. A second pair completes both tutorials and reconnects in Angel Lyceum. The smoke test checks the preview, follows the Swordsman route and waits for assets on all three maps. All three tests use temporary browser profiles. Add `--port 8096` to each test command if the server uses that port.
 
