@@ -2,7 +2,7 @@
 
 A local single-player test of the English AO1 tutorial. The browser uses [REMAO](https://github.com/frankolivari/REMAO) for rendering, input, pathfinding and WebSocket events. [Angels Online Preservation](https://github.com/DzT13/Angels-Online-Preservation) runs the game session inside the Python process. Both dependencies are pinned Git submodules.
 
-[Launch roadmap and session tracker](ROADMAP.md)
+[Launch roadmap and session tracker](ROADMAP.md) · [W02 local content demo](W02.md)
 
 ## Run locally
 
@@ -95,7 +95,7 @@ Use the same client folder as for normal play. The check starts its own loopback
 
 Each of 10 rounds requests images and JSON together for the cursor aliases, object and five sprites from the Windows report. Chromium decodes the PNGs and compares their dimensions with the metadata. The first pass fills an empty cache. The second must reuse those files without rewriting them. A separate empty cache is used for one full tutorial run.
 
-A passing run prints **Pair 10/10 passed (cold and warm)** and **W01 asset replay and tutorial passed.** Record the OS, Python version, commit and result in the [tracker](ROADMAP.md). On failure, include the affected asset and error code after removing personal paths.
+The updated verifier separates the server listener from Windows Proactor subprocess handling and reports callback failures. A passing run prints **Pair 10/10 passed (cold and warm)** and **W01 asset replay and tutorial passed.** Record the OS, Python version, commit and result in the [tracker](ROADMAP.md). On failure, include the affected asset and error code after removing personal paths.
 
 To run just the synthetic concurrency and permission tests without the game installation or Playwright, use the following in the virtual environment.
 

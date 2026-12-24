@@ -4,7 +4,7 @@
 
 **Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) proves the local tutorial. One player, one tab, one process. Keep it on loopback.
 
-**Active task** — W02 · Local content with a separate state server. W01 passed its Windows cache and gameplay checks. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
+**Next task** — M01 · Isolate browser sessions. W01 passed its Windows cache checks and [W02](W02.md) demonstrated local graphics with remote state. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
 
 ## How we track work
 
@@ -33,8 +33,8 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Order | Deliverable | What proves it works |
 | --- | --- | --- |
 | 0 · Demonstrated | Local character creation and tutorial | Raphael, equipment, document purchase, two Slarms and Lyceum arrival verified. Preserve this regression test. |
-| 1 · Active | Reliable local client and content feasibility | W01–W02 pass. A Windows run starts cleanly and we know how an invited browser gets its graphics. |
-| 2 | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
+| 1 · Demonstrated | Reliable local client and content feasibility | Windows cache checks and the separate-machine fixture passed. Verifier teardown needs a Windows retest. AO distribution remains gated. |
+| 2 · Next | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
 | 3 | Durable progression | P01–P03 pass. A player recovers after a crash without lost or duplicated items. |
 | 4 | Browser and Windows app together | C01–C02 pass. Each client can resume the same account, and two different accounts can play together. |
 | 5 | First complete play session | G01–G03 pass. Friends finish training, leave the city, complete an encounter and return with a saved reward. |
@@ -48,7 +48,8 @@ Keep this file with the code. At the start of a session, read the handoff and se
   - [x] Exercise temporary and persistent write denial, atomic replacement, error reporting, temporary file cleanup and recovery.
   - [x] Replay the affected graphics and rerun the tutorial on Linux.
   - [x] Run the [Windows check](README.md#w01-windows-cache-check) and record the outcome.
-- [ ] **W02 · Active.** On a second machine, load one map and animated character from a user-selected local content source while a separate server supplies state. Record supported browsers, permissions, startup time and update behavior. Reject an incompatible content revision before entering the map. Review upstream code licenses, branding and asset permissions before sharing builds. Use original fixtures for remote testing until distribution is cleared.
+- [x] **W02 · Passed with an original fixture.** A browser on the Linux host selected the local map and animated fox. A separate Linux VM served state and enforced collision. Incompatible revisions were rejected before map entry. [Test procedure, timings, permissions, update behavior and distribution review](W02.md).
+  - Remaining launch constraint — obtain redistribution and branding permissions before sharing integrated game builds. Keep actual AO packs local. The W02 fixture tests feasibility for original content only.
 
 **W01 baseline.** All eight Windows traces end in REMAO's [cache writer](https://github.com/frankolivari/REMAO/blob/9a35d7067ba47a8d518618366982067d78eb47c1/server/assets.py#L291-L310) at `os.replace`. Five involved sprite PNGs, one an object PNG and two the same cursor metadata file. [run.py](run.py) dispatches requests to worker threads. A Linux probe with two synchronized requests and a synthetic one-pixel image generated the same entry twice in 10 of 10 cold pairs and zero times in 10 warm pairs. This confirms duplicate work. The cause of Windows access denial is still unverified. Check open file handles and folder permissions if serialization alone does not resolve it.
 
@@ -92,7 +93,9 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 
 ## Session handoff
 
-**Continue W02.** Validate the local content path using original fixtures and a separate state server. Keep AO services bound to loopback.
+**Start M01 only.** Replace the single active WebSocket and game slot with isolated player sessions. Inspect Preservation’s world registries, entity IDs and delayed callbacks before sharing any game state. Test two independent browser contexts, different characters, reset isolation and reconnect ownership. Keep the AO server on loopback. The separate W02 demo has one test avatar and should remain isolated.
+
+**Windows follow-up.** The original W01 log passed the cache and tutorial checks but reported a late asyncio accept during shutdown. The revised verifier uses a selector for the HTTP listener and reports callback errors. Confirm clean shutdown on Windows when available. Keep the follow-up distinct from W01 asset reliability.
 
 [ImageCache](asset_cache.py) runs after REMAO resolves aliases and uses its existing single-file writer. A blocked write gets three retries after 10, 30 and 90 ms. Persistent denial is logged and propagated. The cache coordinates threads in one process. Keep both submodules pinned.
 
@@ -100,6 +103,8 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 | --- | --- | --- | --- |
 | Tutorial | 1517f27 · Linux Python 3.12 and Chromium | 4 adapter tests passed. Browser reached stage 41 at the end of the guided route. | Demonstrated |
 | W01 | 1517f27 · Windows report and Linux cache probe | 8 access denials. Duplicate generation confirmed under forced overlap. | Baseline |
-| W01 | [66996e6](https://github.com/DzT13/AngelsLoveReborn/commit/66996e6a001980a67a31f53ba73dc824b7edbbe2) · Linux Python 3.12.14 and Chromium | 9 tests passed. 10 cold and 10 warm rounds passed across 320 asset requests. All images decoded with matching dimensions. No warm rewrites. A fresh tutorial reached stage 41 with no browser or HTTP errors. | Windows pending |
+| W01 | [66996e6](https://github.com/DzT13/AngelsLoveReborn/commit/66996e6a001980a67a31f53ba73dc824b7edbbe2) · Linux Python 3.12.14 and Chromium | 9 tests passed. 10 cold and 10 warm rounds passed across 320 asset requests. All images decoded with matching dimensions. No warm rewrites. A fresh tutorial reached stage 41 with no browser or HTTP errors. | Linux passed |
 | W01 | Player report · Windows 11, Python 3.12.10 · exact revision unreported | 33 packs, 714 settings, 10 cold and 10 warm passes. Guide Palace → Fighting Palace → Angel Lyceum with 18 gold. No cache or asset failures reported. | Passed |
 | Verifier cleanup | Same Windows run | A late Proactor accept reached Server._attach after the listener closed. The final success message missed that callback exception. | Windows retest pending |
+| Verifier cleanup | [70ed41e](https://github.com/DzT13/AngelsLoveReborn/commit/70ed41ec992c1969f916e6cc0c4a8d1a9057b1f6) · Linux Python 3.12.14 | 10 cold/warm pairs and the tutorial passed again with no callback errors. | Windows retest pending |
+| W02 | [ed8aa2f](https://github.com/DzT13/AngelsLoveReborn/commit/ed8aa2f2178f700dac1cb3158b3d6f91c3d4f87d) · Chromium 156 and separate Debian VM | 3 browser runs passed. Selection to draw took 27–118 ms. Stale entry returned 409. All 11 repository tests passed. | Fixture passed |
