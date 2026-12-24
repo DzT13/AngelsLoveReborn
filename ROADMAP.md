@@ -4,7 +4,7 @@
 
 **Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) demonstrated the local tutorial with one player. M01 supports independent browser profiles on one loopback server.
 
-**Next task** — M02 · Share Angel Lyceum after each player confirms the current scene is ready. W01 passed its Windows cache checks and [W02](W02.md) demonstrated local graphics with remote state. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
+**Next task** — M03 · Validate travel time, tile occupancy and interaction range on the server. W01 passed its Windows cache checks and [W02](W02.md) demonstrated local graphics with remote state. **Next multiplayer demo** — Two players try to enter the same tile. Exactly one succeeds and both browsers agree on the result.
 
 ## How we track work
 
@@ -17,9 +17,10 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Local tutorial | Four adapter tests passed on Linux. All four professions reached stage 41. The Chromium test completed the Swordsman route through stages 51, 57 and 41. | Attacks are simplified, monsters do not retaliate, and only selected dialogue branches work. |
 | Windows field test | Windows 11, Python 3.12.10. All 10 cold/warm pairs passed and the tutorial reached Angel Lyceum. No cache errors in the supplied log. | An asyncio callback raised an assertion during teardown. Track verifier shutdown separately. |
 | Character lifetime | Separate browser profiles play independently. Each profile can resume its own character for 30 minutes after disconnect. | Only one tab per player can control it. Closing the server clears progress. There are no accounts yet. |
-| Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. Investigate map-ready message ordering before multiplayer and Shadowblade equipment before enabling that class. |
+| Shared Angel Lyceum | Two Chromium profiles finished private tutorials, saw each other move in stage 41 and refreshed mid-walk. Both resumed at the destinations the server had accepted. | The server still commits the destination immediately. Movement timing and competing claims are open. Windows M02 verification is pending. |
+| Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. See the M02 ordering check below. Investigate Shadowblade equipment before enabling that class. |
 
-[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Two-player verifier](tests/verify_m01.py)
+[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Private sessions](tests/verify_m01.py) · [Shared Lyceum](tests/verify_m02.py)
 
 ## Decisions for the first private pilot
 
@@ -56,8 +57,8 @@ Keep this file with the code. At the start of a session, read the handoff and se
 ### 2 · Prove shared play before expanding the world
 
 - [x] **M01 · Passed.** Replace the single `game` and `current` in [run.py](run.py) with a session registry. Separate connection, player, character, room instance and scene IDs. Preserve one world owner. Check Preservation's global registries and delayed callbacks. Two browser contexts create different characters, and resetting one cannot affect the other.
-- [ ] **M02 · Next.** Implement loading → ready → active admission with the correct map revision. Assign unique entity IDs. Keep personal tutorial progress isolated. Put both players into a shared Lyceum. A late close, old scene or stale movement cannot remove or move a reconnected player. Check the upstream map-ready ordering issue with a fully initialized server.
-- [ ] **M03.** Validate collision, elapsed travel time, interaction range and target ownership on the server. Serialize competing moves. Two players racing for one tile produce one winner. Replayed moves, gaps, invalid coordinates and premature inputs cause no extra mutation. A stalled reader cannot freeze another player.
+- [x] **M02 · Passed.** Implement loading → ready → active admission with the correct map revision. Assign unique entity IDs. Keep personal tutorial progress isolated. Put both players into a shared Lyceum. A late close, old scene or stale movement cannot remove or move a reconnected player. Check the upstream map-ready ordering issue with a fully initialized server.
+- [ ] **M03 · Next.** Validate collision, elapsed travel time, interaction range and target ownership on the server. Serialize competing moves. Two players racing for one tile produce one winner. Replayed moves, gaps, invalid coordinates and premature inputs cause no extra mutation. A stalled reader cannot freeze another player.
 - [ ] **M04.** Persist identity and position to a temporary SQLite database before announcing success. Simulate failed writes, dropped replies, a restart and two isolated instances of one map. Run the [ALO-RE T01–T15 matrix](https://github.com/DzT13/ALO-RE/blob/main/docs/04-validation.md) on a small original grid and repeat collision, reconnect and restart in Lyceum. Log 100 alternating moves, median, p95, queue depth and recovery time. Proposed local targets are p95 below 250 ms and reconnect below 3 seconds once reachable.
 
 **Decision after M04.** Continue using Preservation if these tests pass without a second simulation. If shared globals leak across players or rooms, isolate those modules and rerun the failing case before adding content. Keep the independent grid as a regression fixture.
@@ -87,13 +88,17 @@ Keep this file with the code. At the start of a session, read the handoff and se
 
 ## Inspiration and later work
 
-[ALO-RE architecture](https://github.com/DzT13/ALO-RE/blob/main/docs/02-architecture.md) and its [browser contract](https://github.com/DzT13/ALO-RE/blob/main/docs/03-browser-contract.md) proposed an independent test world. The working adapter changes the starting point. M01 verifies private sessions. Shared movement and recovery tests remain open.
+[ALO-RE architecture](https://github.com/DzT13/ALO-RE/blob/main/docs/02-architecture.md) and its [browser contract](https://github.com/DzT13/ALO-RE/blob/main/docs/03-browser-contract.md) proposed an independent test world. The working adapter changes the starting point. M01 and M02 verify private sessions and shared visibility. Contested movement and restart recovery remain open.
 
 The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-reao-guide.md) describe a player journey from learning where a reward comes from to finding a group, finishing a run and spending the reward. Aim for that connected experience first. After the pilot, prioritize an item and quest guide, party finder, a single instanced challenge with a reward receipt, then production, pets, guilds and helper settings according to player feedback. The [73 feature groups](https://github.com/DzT13/ALO-RE/blob/main/docs/06-feature-catalog.md) are research leads. Public documentation does not establish backend ancestry or feature parity.
 
 ## Session handoff
 
-**Start M02 only.** Keep both palaces private. Activate each player in a shared Lyceum only after a ready message matches the current scene and map revision. Check Preservation's map-ready ordering with an initialized server. Extend [the two-player verifier](tests/verify_m01.py) to check mutual visibility and reconnects in the city. Test stale movement and delayed closes. Keep AO on loopback and the W02 demo separate.
+**Start M03 only.** Extend [the shared-city test](tests/verify_m02.py) to race two players for a tile. Make the server enforce travel time, occupancy, target ownership and range. Reject sequence gaps and test stalled readers. Keep reconnects, private palaces and W02 working. Leave persistence to M04 and keep AO on loopback.
+
+**M02 handoff.** `World.city` tracks active web players in stage 41. [The browser](web/session.js) tags inputs with the current scene and numbers movement requests. The server checks the scene, stage and map revision before sharing avatars. Reconnect keeps the entity and gets a fresh scene. The current movement check rejects repeats and older numbers but allows gaps. The server stores the end tile before the animation completes.
+
+**Native ordering check.** [The regression test](tests/test_tutorial.py) uses a constructed Preservation `Servidor` and native `Session` with real Lyceum data. No updates escaped between change-map and ready. The character packet preceded deferred inventory and the old animation was discarded. Additional packets surrounded this sequence, so the pinned upstream test's strict first and last positions do not describe this run. No submodule changes were made.
 
 **M01 inspection.** [The registry](player_sessions.py) owns browser connections. [The bridge](bridge.py) calls one Preservation server directly. Browser sessions bypass native socket registration in `Servidor.mundos` and room admission through `_entrar_en_sala` on `0x0009`. They stay out of `app._SALAS_DEL_MUNDO` and the presence registries `_POR_MAPA` and `_ENTIDADES_ASIGNADAS`. Each session has its own monsters. Death and respawn callbacks can run after a reset, so each character has a separate packet queue and discarding it disables further sends.
 
@@ -111,3 +116,4 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 | Verifier cleanup | [70ed41e](https://github.com/DzT13/AngelsLoveReborn/commit/70ed41ec992c1969f916e6cc0c4a8d1a9057b1f6) · Linux Python 3.12.14 | 10 cold/warm pairs and the tutorial passed again with no callback errors. | Windows retest pending |
 | W02 | [ed8aa2f](https://github.com/DzT13/AngelsLoveReborn/commit/ed8aa2f2178f700dac1cb3158b3d6f91c3d4f87d) · Chromium 156 and separate Debian VM | 3 browser runs passed. Selection to draw took 27–118 ms. Stale entry returned 409. All 11 repository tests passed. | Fixture passed |
 | M01 | [55b9493](https://github.com/DzT13/AngelsLoveReborn/commit/55b9493c53a049409c6f84fd03cebbedc8f22afc) · Linux Python 3.12.14 and Chromium 156 | All 16 tests and the Swordsman smoke test passed. The two-player verifier confirmed duplicate-tab refusal, reconnect ownership and isolated resets. Bowman and Warrior both reached stage 41 with 18 gold and resumed in separate rooms. | Passed on Linux |
+| M02 | [98d278d](https://github.com/DzT13/AngelsLoveReborn/commit/98d278d5d2de79e742a3859ff2743eda5f2e25de) · Linux Python 3.12.14 and Chromium 156 | 18 tests and the tutorial smoke test passed. The browser test held one city map back, confirmed mutual visibility after admission, reconnected each player during movement and removed only the restarted character. | Passed on Linux |

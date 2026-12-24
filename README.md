@@ -1,6 +1,6 @@
 # Angels Love Reborn
 
-A local prototype of the English AO1 tutorial with independent browser players. The browser uses [REMAO](https://github.com/frankolivari/REMAO) for rendering, input, pathfinding and WebSocket events. [Angels Online Preservation](https://github.com/DzT13/Angels-Online-Preservation) runs all player sessions in one Python process. Both dependencies are pinned Git submodules.
+A local prototype of the English AO1 tutorial with private tutorial maps and a shared Angel Lyceum. The browser uses [REMAO](https://github.com/frankolivari/REMAO) for rendering, input, pathfinding and WebSocket events. [Angels Online Preservation](https://github.com/DzT13/Angels-Online-Preservation) runs all player sessions in one Python process. Both dependencies are pinned Git submodules.
 
 [Launch roadmap and session tracker](ROADMAP.md) · [W02 local content demo](W02.md)
 
@@ -42,16 +42,19 @@ Replace the example path with your local folder. Alternatively put that folder a
 3. Choose Swordsman, Warrior, Bowman or Mage. Equip the gloves and shoes, then report back to Raphael.
 4. Receive 10 gold and buy the exam document from the Angel Aide for 8 gold. Take it back to Raphael.
 5. In the Fighting Palace, click a Little Slarm or use **Attack nearest**. Defeat two and speak to Raphael to enter Angel Lyceum.
-6. Click the ground to explore. This prototype ends at arrival. **Restart** discards the current character.
+6. Click the ground to explore the city with other connected players. **Restart** discards the current character.
 
 Combat is a guided basic attack using server stats, monster HP and Preservation's death and quest credit logic. Enemies do not fight back. Only the tutorial's forward dialogue branches and selected NPCs are interactive. City quests and travel beyond the Lyceum are outside this test.
 
-## Test two independent players (M01)
+## Test two players in Angel Lyceum (M01 and M02)
 
 1. Start one server. Open [the local game](http://127.0.0.1:8095) in a normal window and the same URL in a private window or another browser profile. Two normal tabs share a cookie. Two private windows may also share one.
-2. Create different characters and choose different professions. Each player has private maps and monsters, including a separate Angel Lyceum. Seeing each other in the city is planned for M02.
-3. Leave the second player in dialogue. Click **Restart** in the first window and create a replacement. The second player's dialogue, equipment and progress should stay intact.
-4. Refresh the second window to resume. A second tab in the same profile should report that the player is already active.
+2. Create characters with different names and professions. Finish both tutorials. Guide Palace and Fighting Palace stay private, including monsters, kills and rewards.
+3. Keep the first player near the Lyceum entrance. When the second finishes loading, look for both names and appearances in each window. The second arrival should stand a few tiles from the first.
+4. Walk a short distance in one window and watch from the other. Refresh the moving player's window. Both players should see the returning character once, at the last destination accepted by the server. Repeat with the other window.
+5. **Restart** removes only that character. The other player stays in the city. A second tab in the same profile should report that the player is already active.
+
+If an older build left outdated map data in the browser cache, reload with **Ctrl+F5**. Movement still accepts the destination before the animation finishes. Travel timing and competition for a tile are planned for M03.
 
 A temporary browser cookie identifies each player on the same host and port. Keep the private browsing session open to retain its cookie. The server keeps disconnected players in memory for 30 minutes. Losing the cookie prevents access to that character. Stopping Python clears all players. This build has no accounts or persistent saves.
 
@@ -59,6 +62,7 @@ A temporary browser cookie identifies each player on the same host and port. Kee
 
 - **setup_local.py** mounts the local packs in numerical patch order, prepares a private server copy, copies lookup databases and extracts settings under the ignored .runtime directory. It shares the browser collision mask with Preservation and flips tile Y between coordinate systems. No client files, gameplay databases or generated caches are committed to this repository.
 - **bridge.py** uses Preservation's character factory, Session, Servidor handlers and spawn packets. It translates a small allowlist of web actions into native calls. The browser receives stage, entity, movement, appearance and guide updates. The adapter controls lesson order, appearance, guided walking and simplified attacks.
+- **web/session.js** adds the scene ID to game input and numbers movement requests. Once REMAO loads the floor, collision mask and objects, the browser confirms the map revision. The server admits the current scene and exchanges avatars with active city players.
 - **player_sessions.py** grants one active connection per player. A reconnect keeps the character and room and gets a new connection and scene. The browser sends its random HttpOnly session cookie only on the WebSocket path.
 - **run.py** serves the three maps and REMAO modules on loopback. It does not start Preservation's standalone TCP, file or patch services. Keep this prototype local and use only trusted client files.
 
@@ -79,18 +83,25 @@ $env:AO_CLIENT = "C:\Games\Angels Online"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ~~~
 
-The suite checks connection ownership, session expiry, combat isolation, all four professions, server-side equipment and purchase results, the optional tutor, invalid actions, reconnects, movement validation, two kills and arrival on stage 41 at native tile (152, 74).
+The suite checks native map-ready ordering, city admission, stale input, connection ownership, session expiry, combat isolation, all four professions, server-side equipment and purchase results, the optional tutor, invalid actions, reconnects, movement validation, two kills and arrival on stage 41 at native tile (152, 74).
 
-For the optional Chromium tests, leave the local server running. In a second terminal with the Python environment active, run the following.
+For the optional Chromium tests, start the local server and leave the city empty. In a second terminal with the Python environment active, run the following.
 
 ~~~sh
 python -m pip install playwright
 python -m playwright install chromium
+python tests/verify_m02.py
 python tests/verify_m01.py
 python tests/browser_smoke.py
 ~~~
 
-The [M01 verifier](tests/verify_m01.py) checks duplicate tabs, reconnects and character replacement with two independent players. A second pair completes both tutorials and reconnects in Angel Lyceum. The smoke test checks the preview, follows the Swordsman route and waits for assets on all three maps. Both use temporary browser profiles. Add `--port 8096` to either command if the server uses that port.
+The [M02 verifier](tests/verify_m02.py) delays one map download to check admission. It checks both avatars, movement, reconnects and removal on restart. In PowerShell with Playwright installed, run it from a second terminal.
+
+~~~powershell
+.\.venv\Scripts\python.exe tests\verify_m02.py
+~~~
+
+The [M01 verifier](tests/verify_m01.py) checks duplicate tabs, reconnects and character replacement with two independent players. A second pair completes both tutorials and reconnects in Angel Lyceum. The smoke test checks the preview, follows the Swordsman route and waits for assets on all three maps. All three tests use temporary browser profiles. Add `--port 8096` to each test command if the server uses that port.
 
 ### W01 Windows cache check
 
