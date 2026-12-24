@@ -1,0 +1,8 @@
+[submodule "deps/preservation"]
+	path = deps/preservation
+	url = https://github.com/DzT13/Angels-Online-Preservation.git
+	ignore = dirty
+[submodule "deps/remao"]
+	path = deps/remao
+	url = https://github.com/frankolivari/REMAO.git
+	ignore = dirty

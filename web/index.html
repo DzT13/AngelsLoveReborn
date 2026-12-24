@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Angels Love Reborn</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{"imports":{"preact":"/vendor/preact.mjs","preact/hooks":"/vendor/hooks.mjs","htm":"/vendor/htm.mjs"}}
+</script>
+</head>
+<body>
+<canvas id="lienzo"></canvas>
+<main id="start">
+  <header><div class="overline">✦ &nbsp; Angel Lyceum &nbsp; ✦</div>
+    <h1>Angels Love Reborn</h1></header>
+  <form id="creator">
+    <div class="portrait">
+      <div class="ring"></div><canvas id="hero" width="260" height="260"></canvas>
+      <span class="overline">Level 1 &nbsp; · &nbsp; Novice</span>
+    </div>
+    <section>
+      <h2>Create your angel</h2>
+      <label for="name">Character name</label>
+      <input id="name" placeholder="3–12 letters or digits" pattern="[A-Za-z][A-Za-z0-9]{2,11}" maxlength="12" required autocomplete="off">
+      <div class="grid">
+        <label>Body<select id="body"><option value="b">Boy</option><option value="g">Girl</option></select></label>
+        <label>Hair<select id="hair"></select></label>
+        <label>Hair color<select id="color"></select></label>
+        <label>Skin tone<select id="skin"></select></label>
+      </div>
+      <button id="enter" disabled>Enter Guide Palace &nbsp; →</button>
+    </section>
+  </form>
+  <small>Choose your profession with Raphael in Guide Palace.</small>
+</main>
+<div id="game" hidden>
+  <div id="stats" class="panel">
+    <strong id="player"></strong><span id="job"></span>
+    <div id="vitals"></div>
+  </div>
+  <div id="location" class="panel"></div>
+  <button id="restart" class="panel">Restart</button>
+  <section id="dialog" aria-live="polite">
+    <div class="overline" id="lesson"></div>
+    <h2 id="speaker"></h2>
+    <p id="text"></p>
+    <div id="choices"></div>
+  </section>
+</div>
+<div id="toast" role="status">Connecting to Preservation…</div>
+<script type="module" src="/client.js"></script>
+</body>
+</html>

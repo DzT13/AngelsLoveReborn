@@ -1,0 +1,10 @@
+.runtime/
+.venv/
+__pycache__/
+*.pyc
+*.pak
+*.PAK
+*.rar
+*.db
+*.sqlite*
+AO-Client/
