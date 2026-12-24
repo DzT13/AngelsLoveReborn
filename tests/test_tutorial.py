@@ -7,14 +7,16 @@ import setup_local
 
 
 def setUpModule():
-    global Game, InvalidAction, JOBS, transitable
+    global World, InvalidAction, JOBS, transitable
     setup_local.prepare(Path(os.environ.get('AO_CLIENT', setup_local.ROOT / 'AO-Client')).resolve())
-    from bridge import Game, InvalidAction, JOBS, transitable
+    from bridge import World, InvalidAction, JOBS, transitable
 
 
 class Tutorial(unittest.TestCase):
     def setUp(self):
-        self.game = Game()
+        self.world = World()
+        self.game = self.world.new_game()
+        self.addCleanup(self.game.discard)
         self.form = dict(t='create', name='Celeste', body='g', hair=2, color=0, skin=0)
 
     def action(self, choice):
@@ -91,3 +93,44 @@ class Tutorial(unittest.TestCase):
         dest = transitable.camino(51, start, g.targets[19])[0]
         self.assertEqual(g.move([list(g.xy(*dest))])[0]['t'], 'mueve')
         self.assertEqual((g.p.tile_x, g.p.tile_y), dest)
+
+    def test_two_players_in_fighting_palace(self):
+        import app
+        import presencia
+
+        a, b = self.game, self.world.new_game()
+        self.addCleanup(b.discard)
+        self.assertIs(a.world.server, b.world.server)
+        old_rooms = set(app._SALAS_DEL_MUNDO)
+        old_presence = set(presencia._ENTIDADES_ASIGNADAS)
+        for game, name, job in [(a, 'Raine', 'Swordsman'), (b, 'Sol', 'Mage')]:
+            game.handle({**self.form, 'name': name})
+            for _ in range(40):
+                prompt = game.guide()
+                if prompt['phase'] == 'fight':
+                    break
+                choice = job if prompt['phase'] == 'job' else next(iter(prompt['choices']))
+                game.handle(dict(t='action', choice=choice, version=prompt['version']))
+            self.assertEqual(game.p.stage, 57)
+            self.assertEqual(game.guide()['gold'], 2)
+            self.assertIsNone(app._sala_de(game.s))
+            self.assertIsNone(getattr(game.s, '_mapa_presencia', None))
+
+        self.assertFalse(a.world.server.mundos)
+        self.assertNotEqual(a.room_id, b.room_id)
+        self.assertNotEqual(a.p.entity_id, b.p.entity_id)
+        self.assertIsNot(a.s.inventario, b.s.inventario)
+        self.assertIsNot(a.s.monstruos[901], b.s.monstruos[901])
+        before = b.guide(), dict(b.s.inventario), b.s.monstruos[901].hp
+        stale_send, old_session = a.s.enviar_inmediato, a.s
+        a.handle(dict(t='atacar', id=901))
+        self.assertEqual(a.s.slarm_kills, 1)
+        self.assertEqual(b.s.slarm_kills, 0)
+        a.handle(dict(t='reset', player_id=b.player_id))
+        a.handle({**self.form, 'name': 'Nova'})
+        old_session.enviar(b'late')
+        stale_send(b'late')
+        self.assertFalse(a.out)
+        self.assertEqual(before, (b.guide(), b.s.inventario, b.s.monstruos[901].hp))
+        self.assertEqual(old_rooms, set(app._SALAS_DEL_MUNDO))
+        self.assertEqual(old_presence, set(presencia._ENTIDADES_ASIGNADAS))

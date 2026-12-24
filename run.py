@@ -1,4 +1,4 @@
-"""Local-only HTTP assets and a single browser session."""
+"""Local-only HTTP assets and isolated browser sessions."""
 import argparse
 import asyncio
 import json
@@ -8,6 +8,7 @@ import re
 
 from aiohttp import WSMsgType, web
 
+from player_sessions import PlayerRegistry
 from setup_local import prepare, ROOT, WEB, STAGES
 
 
@@ -107,10 +108,11 @@ async def frontend(request):
 
 
 def application(port):
-    from bridge import Game, InvalidAction
-    game = Game()
+    from bridge import World, InvalidAction
+    world = World()
+    registry = PlayerRegistry(world.new_game)
+    cookie_name = f'alr_player_{port}'
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
-    current = None
 
     @web.middleware
     async def local(request, handler):
@@ -119,35 +121,46 @@ def application(port):
         return await handler(request)
 
     async def socket(request):
-        nonlocal current
         if not request.headers.get('Origin'):
             raise web.HTTPForbidden()
         ws = web.WebSocketResponse(max_msg_size=4096, heartbeat=30)
-        await ws.prepare(request)
-        if current is not None and not current.closed:
+        if not ws.can_prepare(request).ok:
+            raise web.HTTPBadRequest()
+        claim = registry.claim(request.cookies.get(cookie_name), ws)
+        if claim is None:
+            await ws.prepare(request)
             await ws.send_json([dict(t='busy')])
             await ws.close()
             return ws
-        current = ws
-        await ws.send_json(game.sync())
-        async for msg in ws:
-            if msg.type != WSMsgType.TEXT:
-                break
-            try:
-                m = msg.json()
-                if not isinstance(m, dict):
-                    continue
-                events = game.handle(m)
-            except (InvalidAction, json.JSONDecodeError) as err:
-                events = [dict(t='notice', text=str(err))]
-            except Exception:
-                logging.exception('Preservation action failed')
-                events = [dict(t='notice', text='Action failed. Check the server console or restart the tutorial.')]
-            if events:
-                await ws.send_json(events)
+
+        token, player, connection = claim
+        try:
+            ws.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict')
+            await ws.prepare(request)
+            game = player.game
+            hello = dict(t='session', player_id=game.player_id, connection_id=connection.id)
+            await ws.send_json([hello, *game.sync()])
+            async for msg in ws:
+                if player.current is not connection or msg.type != WSMsgType.TEXT:
+                    break
+                try:
+                    m = msg.json()
+                    if not isinstance(m, dict):
+                        continue
+                    events = game.handle(m)
+                except (InvalidAction, json.JSONDecodeError) as err:
+                    events = [dict(t='notice', text=str(err))]
+                except Exception:
+                    logging.exception('Preservation action failed')
+                    events = [dict(t='notice', text='Action failed. Check the server console or restart the tutorial.')]
+                if events:
+                    await ws.send_json(events)
+        finally:
+            registry.release(token, connection)
         return ws
 
     app = web.Application(middlewares=[local])
+    app.on_shutdown.append(registry.shutdown)
     app.router.add_get('/ws', socket)
     app.router.add_get('/api/{path:.*}', api)
     app.router.add_get('/{path:.*}', frontend)

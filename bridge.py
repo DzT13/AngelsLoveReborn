@@ -1,5 +1,6 @@
 """Translate a small, allowlisted REMAO vocabulary to Preservation session actions."""
 from dataclasses import fields
+from itertools import count
 import re
 import struct
 
@@ -9,6 +10,7 @@ from codec import Msg
 import dialogos
 import login
 import personajes
+import presencia
 from session import Session
 import transitable
 
@@ -57,36 +59,60 @@ def layers(style, bag):
                              *style, izq=[bag.get(4)])
 
 
-class Game:
-    """One local play session. The browser never supplies opcodes, gold or stage IDs."""
+class World:
+    """One native handler owner. Browser sessions stay out of native shared rooms."""
     def __init__(self):
+        self.ids = count(1_000_000)
         self.server = app.Servidor('127.0.0.1', 0)
-        self.p = None
+
+    def new_game(self):
+        return Game(self)
+
+
+class Game:
+    """One player slot with a private, replaceable character."""
+    def __init__(self, world):
+        self.world = world
+        self.player_id = next(world.ids)
+        self.p = self.s = self.room_id = self.scene_id = None
         self.version = 0
+
+    def discard(self):
+        if self.s is not None:
+            old = self.s
+            old.cerrada = old.desconectado = True
+            old.monstruos = {}
+            old.enviar = old.enviar_inmediato = lambda *packets: None
+            presencia.salir(old, avisar=False)
+            self.out.clear()
+        self.p = self.s = self.room_id = self.scene_id = None
+        self.version += 1
 
     def create(self, m):
         name = m.get('name', '')
         if not isinstance(name, str) or not re.fullmatch('[A-Za-z][A-Za-z0-9]{2,11}', name):
             raise InvalidAction('Use 3–12 letters or digits, starting with a letter.')
         self.style = look(m)
-        data = personajes.personaje_nuevo(name, 0, 1)
+        data = personajes.personaje_nuevo(name, 0, next(self.world.ids))
+        data['entity_id'] = next(self.world.ids)
         data['stage'] = data.pop('stage_id')
         data['inventario'] = {int(k): v for k, v in data['inventario'].items()}
         p = login.Personaje(**{f.name: data[f.name] for f in fields(login.Personaje) if f.name in data})
-        s = Session(('browser', 0))
+        s = Session(('browser', self.player_id))
         s.personaje, s.rol, s.entity_id = p, 'mundo', p.entity_id
         s.inventario, s.cantidades = p.inventario, p.cantidades
         s.sp, s.oro, s.slarm_kills = 0, p.oro, 0
         s.monstruos, s.instancias, s.usuario = {}, {}, None
-        self.out = []
-        s.enviar = s.enviar_inmediato = lambda *packets: self.out.extend(packets)
+        # A late native callback must only ever target this character's queue.
+        self.out = packets = []
+        s.enviar = s.enviar_inmediato = lambda *batch: packets.extend(batch)
         self.s, self.p = s, p
         self.phase, self.job, self.mid, self.options = 'welcome', 'Novice', 0, []
         self.version += 1
 
     def invoke(self, op, body=b'', value=1):
         self.out.clear()
-        self.server.manejar(self.s, op, None, {'valor': value}, 'browser', body)
+        self.world.server.manejar(self.s, op, None, {'valor': value}, 'browser', body)
 
     def text(self, mid):
         text = dialogos._cargar_msg_dict()[mid]
@@ -114,6 +140,11 @@ class Game:
 
     def scene(self):
         s, p = self.s, self.p
+        # Reconnect replaces the scene but keeps the private room and character.
+        if self.room_id is None or self.room_stage != p.stage:
+            self.room_id = next(self.world.ids)
+            self.room_stage = p.stage
+        self.scene_id = next(self.world.ids)
         self.height = assets.info_mapa(p.stage)['alto']
         self.targets = {}
         entities = {}
@@ -139,7 +170,8 @@ class Game:
         entities[p.entity_id] = dict(id=p.entity_id, tipo='jugador', nombre=p.nombre, x=x, y=y,
                                      dir=7, vel=VELOCITY, capas=layers(self.style, s.inventario))
         s.mapa_cargando = False
-        return [dict(t='mapa', yo=p.entity_id, id=p.stage, nombre=MAPS[p.stage]),
+        return [dict(t='mapa', yo=p.entity_id, id=p.stage, nombre=MAPS[p.stage],
+                     character_id=p.char_id, room_id=self.room_id, scene_id=self.scene_id),
                 dict(t='entidades', lista=list(entities.values()))]
 
     def guide(self):
@@ -227,8 +259,7 @@ class Game:
     def handle(self, m):
         kind = m.get('t')
         if kind == 'reset':
-            self.p = None
-            self.version += 1
+            self.discard()
             return self.sync()
         if self.p is None:
             if kind == 'preview':

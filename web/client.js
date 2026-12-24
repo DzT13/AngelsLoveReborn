@@ -37,7 +37,15 @@ $('creator').onsubmit = e => {
 $('restart').onclick = () => {
   if (confirm('Discard this character and start over?')) mandar({ t: 'reset' });
 };
+al('session', m => {
+  // Public diagnostics only. The browser keeps the private reconnect cookie HttpOnly.
+  $('game').dataset.playerId = m.player_id;
+  $('game').dataset.connectionId = m.connection_id;
+});
 al('creator', () => {
+  E.ents.clear();
+  E.yo = null;
+  for (const key of ['stage', 'phase', 'characterId', 'roomId', 'sceneId']) delete $('game').dataset[key];
   busy = false;
   active = true;
   E.pantalla = 'login';
@@ -56,9 +64,14 @@ al('notice', m => {
 });
 al('busy', () => {
   busy = true;
-  notice('Another tab is playing. Close that tab to resume here.', true);
+  $('enter').disabled = true;
+  $('game').hidden = true;
+  notice('This player is active in another tab. Use another browser profile or a private window for a second player.', true);
 });
 al('mapa', m => {
+  $('game').dataset.characterId = m.character_id;
+  $('game').dataset.roomId = m.room_id;
+  $('game').dataset.sceneId = m.scene_id;
   active = true;
   busy = false;
   notice('');
