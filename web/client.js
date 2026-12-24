@@ -107,6 +107,19 @@ al('active', m => {
   notice('');
   avisar();
 });
+// Native 'pos' tolerates a small visual error. Snap to the exact server tile
+// on arrival and use the interpolated start when rejoining a moving player.
+al('pos', m => {
+  const e = E.ents.get(m.id);
+  if (e) { e.x = m.x; e.y = m.y; }
+  if (m.id === E.yo && m.settled) document.body.classList.remove('walking');
+});
+al('mueve', m => {
+  if (m.id === E.yo) document.body.classList.add('walking');
+});
+for (const event of ['creator', 'mapa']) {
+  al(event, () => document.body.classList.remove('walking'));
+}
 al('guide', m => {
   $('game').dataset.stage = m.stage;
   $('game').dataset.phase = m.phase;

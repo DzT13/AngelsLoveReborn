@@ -64,3 +64,4 @@ p { margin:10px 0; white-space:pre-line }
 .striking #lienzo,.striking #choices { pointer-events:none }
 .striking #choices { opacity:.55 }
 #choices [data-choice="tutor"] { background:#fff8e5; color:var(--ink); border-color:#bda77e }
+.walking #choices { pointer-events:none; opacity:.55 }

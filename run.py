@@ -104,6 +104,15 @@ async def frontend(request):
         raise web.HTTPNotFound()
     if not file.is_file():
         raise web.HTTPNotFound()
+    if path == 'js/scene.js':
+        # Keep the pinned pathfinder, but leave prediction and retry decisions
+        # to the server. Otherwise a rejected destination is retried six times.
+        source = file.read_text(encoding='utf8')
+        submit = "mandar({ t: 'mover', ruta: ruta.slice(0, 64) });"
+        if source.count(submit) != 1:
+            raise RuntimeError('Check REMAO movement hook after updating the dependency.')
+        source = source.replace(submit, submit + ' return true;')
+        return web.Response(text=source, content_type='text/javascript')
     response = web.FileResponse(file)
     if path.endswith('js'):
         response.content_type = 'text/javascript'

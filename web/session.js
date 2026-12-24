@@ -3,7 +3,12 @@
 import { al, mandar as send } from '/js/network.js?transport';
 export { al, conectar, recibir } from '/js/network.js?transport';
 
+import { E } from '/js/state.js';
+
 let scene = null, active = false, sequence = 0;
+al('mueve', m => {
+  if (m.id === E.yo && Number.isInteger(m.seq)) sequence = m.seq;
+});
 al('session', () => { scene = null; active = false; });
 al('creator', () => { scene = null; active = false; });
 al('mapa', m => { scene = m.scene_id; active = false; sequence = 0; });
@@ -16,6 +21,6 @@ export function mandar(message) {
   }
   if (!active && message.t !== 'ready') return;
   const input = { ...message, scene_id: scene };
-  if (input.t === 'mover') input.seq = ++sequence;
+  if (input.t === 'mover') input.seq = sequence + 1;
   send(input);
 }

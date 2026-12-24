@@ -27,7 +27,14 @@ def position(page, entity):
     }""", entity)
 
 
-def check_city(a, b):
+def wait_position(page, entity, target):
+    page.wait_for_function("""async ([id, x, y]) => {
+      const e = (await import('/js/state.js')).E.ents.get(id);
+      return e && !e.ruta.length && e.x === x && e.y === y;
+    }""", arg=[entity, *target], timeout=10000)
+
+
+def check_city(a, b, race=None):
     # Hold one map response. A browser still loading cannot see or be seen.
     held = []
     b.route('**/api/mapa/41.json', lambda route: held.append(route))
@@ -61,9 +68,11 @@ def check_city(a, b):
         resume(mover, before)
         for page in (mover, peer):
             visible(page, ids)
-            assert position(page, eid) == target
+            wait_position(page, eid, target)
         print(before['name'], 'reconnected at', target, 'with both avatars visible.', flush=True)
 
+    if race:
+        race(a, b, ids)
     a.once('dialog', lambda dialog: dialog.accept())
     a.click('#restart')
     wait_creator(a)

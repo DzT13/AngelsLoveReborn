@@ -1,5 +1,8 @@
 """Translate a small, allowlisted REMAO vocabulary to Preservation session actions."""
+import asyncio
 from dataclasses import fields
+import logging
+import time
 from itertools import count
 import re
 import struct
@@ -14,6 +17,7 @@ import presencia
 from session import Session
 import transitable
 from setup_local import MAP_META
+from movement import SPEED, Walk, trace
 
 
 JOBS = {
@@ -40,7 +44,7 @@ PROMPTS = {
     'fight': 'Defeat two Little Slarms. Click a Slarm or attack the nearest one.',
     'done': 'Training complete. Click the ground to explore Angel Lyceum.',
 }
-VELOCITY = 6
+
 
 
 class InvalidAction(ValueError):
@@ -62,11 +66,25 @@ def layers(style, bag):
 
 class World:
     """One native handler owner. Browser sessions stay out of native shared rooms."""
-    def __init__(self):
+    def __init__(self, clock=time.monotonic, schedule=None):
+        self.clock = clock
+        self.schedule = schedule or self.call_later
+        self.reservations = {}
         self.ids = count(1_000_000)
         self.city_id = next(self.ids)
         self.city = {}  # Active browser players only, keyed by stable player ID.
         self.server = app.Servidor('127.0.0.1', 0)
+
+    @staticmethod
+    def call_later(delay, callback, *args):
+        return asyncio.get_running_loop().call_later(delay, callback, *args)
+
+    def occupied(self, player_id):
+        tiles = {(g.p.tile_x, g.p.tile_y) for pid, g in self.city.items() if pid != player_id}
+        for pid, path in self.reservations.items():
+            if pid != player_id:
+                tiles.update(path)
+        return tiles
 
     def new_game(self):
         return Game(self)
@@ -79,6 +97,7 @@ class Game:
         self.player_id = next(world.ids)
         self.p = self.s = self.room_id = self.scene_id = None
         self.version = 0
+        self.walk = None
         self.send = None
         self.active = False
 
@@ -93,6 +112,10 @@ class Game:
             self.broadcast(dict(t='desaparece', id=self.p.entity_id))
 
     def disconnect(self):
+        # City routes finish on the same clock through a reconnect. A pending
+        # private interaction must never run in a replacement scene.
+        if self.walk and self.p.stage != 41:
+            self.cancel_walk()
         self.leave()
         self.send = None
 
@@ -100,7 +123,7 @@ class Game:
         p = self.p
         x, y = self.xy(p.tile_x, p.tile_y)
         return dict(id=p.entity_id, tipo='jugador', nombre=p.nombre, x=x, y=y,
-                    dir=7, vel=VELOCITY, capas=layers(self.style, self.s.inventario))
+                    dir=7, vel=SPEED, capas=layers(self.style, self.s.inventario))
 
     def admit(self, m):
         p = self.p
@@ -108,26 +131,38 @@ class Game:
             return []
         events = []
         if p.stage == 41:
-            # Native graduation uses one tile. Separate simultaneous arrivals so
-            # both sprites are visible. Reconnect preserves the accepted position.
-            if self.arriving:
-                occupied = {(g.p.tile_x, g.p.tile_y) for g in self.world.city.values()}
-                for dx in (0, 3, -3, 6, -6, 1, -1, 4, -4, 7, -7):
-                    tile = p.tile_x + dx, p.tile_y
-                    if tile not in occupied and transitable.se_pisa(41, *tile):
+            occupied = self.world.occupied(self.player_id)
+            origin = p.tile_x, p.tile_y
+            if origin in occupied:
+                # A disconnected player's old tile may now belong to someone else.
+                candidates = [(3, 0), (-3, 0), (0, 3), (0, -3)]
+                candidates.extend((dx, dy) for r in range(1, 13)
+                                  for dx in range(-r, r+1) for dy in range(-r, r+1)
+                                  if max(abs(dx), abs(dy)) == r)
+                for dx, dy in candidates:
+                    tile = origin[0] + dx, origin[1] + dy
+                    if tile not in occupied and transitable.linea_libre(41, origin, tile):
                         p.tile_x, p.tile_y = tile
                         break
-                self.arriving = False
-            x, y = self.xy(p.tile_x, p.tile_y)
-            events.append(dict(t='pos', id=p.entity_id, x=x, y=y))
-            events.extend(dict(t='aparece', e=other.avatar()) for other in self.world.city.values())
+                else:
+                    return [dict(t='notice', text='No free arrival tile. Refresh to retry.')]
+            own_motion = self.motion()
+            events.extend(own_motion)
+            for other in self.world.city.values():
+                events.append(dict(t='aparece', e=other.avatar()))
+                if other.walk:
+                    events.extend(other.motion())
             self.broadcast(dict(t='aparece', e=self.avatar()))
+            if self.walk:
+                for event in own_motion:
+                    self.broadcast(event)
             self.world.city[self.player_id] = self
         self.active = True
         self.s.mapa_cargando = False
         return events + [dict(t='active', scene_id=self.scene_id)]
 
     def discard(self):
+        self.cancel_walk()
         self.leave()
         if self.s is not None:
             old = self.s
@@ -195,8 +230,7 @@ class Game:
         self.last_move = 0
         s.mapa_cargando = True
         if self.room_id is None or self.room_stage != p.stage:
-            self.arriving = p.stage == 41
-            self.room_id = self.world.city_id if self.arriving else next(self.world.ids)
+            self.room_id = self.world.city_id if p.stage == 41 else next(self.world.ids)
             self.room_stage = p.stage
         self.scene_id = next(self.world.ids)
         self.height = assets.info_mapa(p.stage)['alto']
@@ -257,46 +291,111 @@ class Game:
             return [dict(t='creator')]
         return self.scene() + [self.guide()]
 
-    def walk(self, route):
+    def motion(self):
+        point, remaining = (self.p.tile_x, self.p.tile_y), ()
+        if self.walk:
+            point, remaining = self.walk.remaining(self.world.clock())
+        x, y = self.xy(*point)
+        events = [dict(t='pos', id=self.p.entity_id, x=x, y=y, settled=not self.walk)]
+        if remaining:
+            events.append(self.movement(x, y, remaining))
+        return events
+
+    def movement(self, x, y, path):
+        return dict(t='mueve', id=self.p.entity_id, x=x, y=y,
+                    ruta=[self.xy(*q) for q in path], vel=SPEED)
+
+    def cancel_walk(self):
+        if self.walk:
+            self.walk.timer.cancel()
+            self.walk = None
+            self.world.reservations.pop(self.player_id, None)
+
+    def depart(self, route, interaction=None):
         p = self.p
-        x, y = self.xy(p.tile_x, p.tile_y)
-        p.tile_x, p.tile_y = self.xy(*route[-1])
-        return dict(t='mueve', id=p.entity_id, x=x, y=y, ruta=route, vel=VELOCITY)
+        path = ((p.tile_x, p.tile_y), *route)
+        traced = trace(p.stage, path)
+        if not traced:
+            raise InvalidAction('That path is blocked.')
+        length, cells = traced
+        # One event loop owns validation and reservation. Never await between them.
+        if p.stage == 41:
+            if cells & self.world.occupied(self.player_id):
+                raise InvalidAction('Another player is on that path.')
+            self.world.reservations[self.player_id] = cells
+        now = self.world.clock()
+        duration = length / SPEED
+        self.walk = Walk(path, now, now + duration, interaction)
+        self.walk.timer = self.world.schedule(duration, self.arrive, self.walk)
+        event = self.movement(*self.xy(*path[0]), route)
+        if p.stage == 41:
+            self.broadcast(event)
+        return [event]
+
+    def arrive(self, walk):
+        if walk is not self.walk:
+            return
+        delay = walk.deadline - self.world.clock()
+        if delay > 0:
+            walk.timer = self.world.schedule(delay, self.arrive, walk)
+            return
+        self.cancel_walk()
+        self.p.tile_x, self.p.tile_y = walk.path[-1]
+        if not self.active:
+            return
+        events = self.motion()
+        if self.p.stage == 41:
+            self.broadcast(events[0])
+        if walk.interaction:
+            try:
+                events.extend(self.perform(*walk.interaction))
+            except InvalidAction as err:
+                events.append(dict(t='notice', text=str(err)))
+            except Exception:
+                logging.exception('Preservation action failed after walking')
+                events.append(dict(t='notice', text='Action failed. Check the server console.'))
+        if self.send:
+            self.send(events)
 
     def move(self, route):
-        p = self.p
-        last = (p.tile_x, p.tile_y)
-        if isinstance(route, list) and 1 <= len(route) <= 64:
-            for q in route:
-                if not (isinstance(q, list) and len(q) == 2 and all(type(i) == int for i in q)):
-                    break
-                dest = self.xy(*q)
-                if not transitable.se_pisa(p.stage, *dest) or not transitable.linea_libre(p.stage, last, dest):
-                    break
-                last = dest
-            else:
-                return [self.walk(route)]
-        x, y = self.xy(p.tile_x, p.tile_y)
-        return [dict(t='pos', id=p.entity_id, x=x, y=y)]
+        if self.walk:
+            return self.motion()
+        if not isinstance(route, list) or not 1 <= len(route) <= 64 or not all(
+                isinstance(q, list) and len(q) == 2 and all(type(i) is int for i in q)
+                for q in route):
+            return self.motion()
+        try:
+            return self.depart([self.xy(*q) for q in route])
+        except InvalidAction as err:
+            return self.motion() + [dict(t='notice', text=str(err))]
 
-    def approach(self, target):
-        p = self.p
-        start = p.tile_x, p.tile_y
-        if max(abs(a-b) for a, b in zip(start, target)) <= 1:
-            return []
-        path = transitable.camino(p.stage, start, target, limite=16000)
-        if not path:
-            raise InvalidAction('Walk closer to the target and try again.')
-        return [self.walk([self.xy(*q) for q in path[:-1]])]
+    def target(self, choice, selected=None):
+        if choice == 'attack':
+            live = [m for m in self.s.monstruos.values() if m.npc_type == 224 and m.hp > 0
+                    and (selected is None or selected == m.entity_id)]
+            if not live or self.p.stage != 57:
+                raise InvalidAction('Select a living Little Slarm.')
+            m = min(live, key=lambda a: (a.tile_x-self.p.tile_x)**2 + (a.tile_y-self.p.tile_y)**2)
+            return m.entity_id, (m.tile_x, m.tile_y)
+        if choice == 'equip':
+            return None, None
+        if self.phase in LESSONS:
+            npc = LESSONS['tutor' if choice == 'tutor' else self.phase][0]
+        else:
+            npc = 21 if choice == 'buy' else 19
+        if npc not in self.targets or (selected is not None and selected != npc):
+            raise InvalidAction('Select the current guide.')
+        return npc, self.targets[npc]
+
+    def in_range(self, tile):
+        start = self.p.tile_x, self.p.tile_y
+        return (max(abs(a-b) for a, b in zip(start, tile)) <= 1
+                and transitable.linea_libre(self.p.stage, start, tile))
 
     def attack(self, selected):
         s, p = self.s, self.p
-        live = [m for m in s.monstruos.values() if m.npc_type == 224 and m.hp > 0
-                and (selected is None or selected == m.entity_id)]
-        if not live:
-            raise InvalidAction('Select a living Little Slarm.')
-        m = min(live, key=lambda a: (a.tile_x-p.tile_x)**2 + (a.tile_y-p.tile_y)**2)
-        events = self.approach((m.tile_x, m.tile_y))
+        m = s.monstruos[selected]
+        events = []
         damage = max(1, struct.unpack_from('<I', app._stats_ses(s), 26)[0])
         m.recibir(damage)
         # Let REMAO finish the approach before showing the hit and removing the target.
@@ -328,15 +427,19 @@ class Game:
             return self.sync()
         if kind == 'mover':
             seq = m.get('seq')
-            if type(seq) is not int or seq <= self.last_move:
+            if type(seq) is not int or seq != self.last_move + 1:
                 return []
-            self.last_move = seq
+            if self.walk:
+                return []
             events = self.move(m.get('ruta'))
-            if self.p.stage == 41 and events[0]['t'] == 'mueve':
-                self.broadcast(events[0])
+            if self.walk:
+                self.last_move = seq
+                events[0] = dict(events[0], seq=seq)
             return events
-        if kind not in ('hablar', 'atacar', 'action'):
+        if self.walk or kind not in ('hablar', 'atacar', 'action'):
             return []
+        if (kind in ('hablar', 'atacar') or 'id' in m) and type(m.get('id')) is not int:
+            raise InvalidAction('Select a valid target.')
         guide = self.guide()
         choice = m.get('choice')
         if kind == 'hablar':
@@ -353,14 +456,26 @@ class Game:
         if not isinstance(choice, str) or choice not in guide['choices']:
             raise InvalidAction('Follow the current lesson in the guide.')
 
+        selected, tile = self.target(choice, m.get('id'))
+        if tile and not self.in_range(tile):
+            path = transitable.camino(self.p.stage, (self.p.tile_x, self.p.tile_y), tile, limite=16000)
+            if len(path) < 2:
+                raise InvalidAction('Walk closer to the target and try again.')
+            return self.depart(path[:-1], (choice, selected, self.version))
+        return self.perform(choice, selected, self.version)
+
+    def perform(self, choice, selected, version):
+        if version != self.version:
+            raise InvalidAction('The lesson changed. Try again.')
+        _, tile = self.target(choice, selected)
+        if tile and not self.in_range(tile):
+            raise InvalidAction('The target is out of range.')
         p, s, stage = self.p, self.s, self.p.stage
         events = []
         if choice == 'tutor':
             self.phase = 'tutor'
         if self.phase in LESSONS:
             npc, after, _ = LESSONS[self.phase]
-            if not self.mid:
-                events += self.approach(self.targets[npc])
             self.dialogue(npc, after)
         elif self.phase == 'job':
             self.invoke(58, bytes(JOBS[choice]))
@@ -380,7 +495,7 @@ class Game:
                 raise RuntimeError('Document purchase was rejected')
             self.phase = 'exam'
         elif choice == 'attack':
-            events += self.attack(m.get('id'))
+            events += self.attack(selected)
         if choice in JOBS or choice == 'equip':
             events.append(dict(t='apariencia', id=p.entity_id, capas=layers(self.style, s.inventario)))
         if p.stage != stage:

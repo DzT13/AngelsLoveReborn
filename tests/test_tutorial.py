@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import Mock
 
 import setup_local
 
@@ -14,7 +15,8 @@ def setUpModule():
 
 class Tutorial(unittest.TestCase):
     def setUp(self):
-        self.world = World()
+        self.now = 100.0
+        self.world = World(clock=lambda: self.now, schedule=Mock(side_effect=lambda *args: Mock()))
         self.game = self.world.new_game()
         self.addCleanup(self.game.discard)
         self.form = dict(t='create', name='Celeste', body='g', hair=2, color=0, skin=0)
@@ -23,8 +25,20 @@ class Tutorial(unittest.TestCase):
         return game.handle(dict(t='ready', scene_id=scene['scene_id'],
                                 stage=scene['id'], revision=scene['revision']))
 
+    def finish(self, game):
+        walk = game.walk
+        self.now = walk.deadline
+        game.arrive(walk)
+
     def play(self, game, message):
         events = game.handle({**message, 'scene_id': game.scene_id})
+        if game.walk and game.walk.interaction:
+            saved, updates = game.send, []
+            game.send = updates.extend
+            self.finish(game)
+            game.send = saved
+            self.assertNotEqual(updates[-1]['t'], 'notice', updates[-1])
+            events = updates[1:]  # arrival position precedes the delayed action
         if events and events[0]['t'] == 'mapa':
             self.assertEqual(self.ready(game, events[0])[-1]['t'], 'active')
         return events
@@ -102,6 +116,8 @@ class Tutorial(unittest.TestCase):
         self.assertEqual((g.p.tile_x, g.p.tile_y), start)
         dest = transitable.camino(51, start, g.targets[19])[0]
         self.assertEqual(g.move([list(g.xy(*dest))])[0]['t'], 'mueve')
+        self.assertEqual((g.p.tile_x, g.p.tile_y), start)
+        self.finish(g)
         self.assertEqual((g.p.tile_x, g.p.tile_y), dest)
 
     def test_two_players_in_fighting_palace(self):
@@ -132,6 +148,10 @@ class Tutorial(unittest.TestCase):
         self.assertIsNot(a.s.inventario, b.s.inventario)
         self.assertIsNot(a.s.monstruos[901], b.s.monstruos[901])
         before = b.guide(), dict(b.s.inventario), b.s.monstruos[901].hp
+        with self.assertRaises(InvalidAction):
+            a.handle(dict(t='atacar', id=b.p.entity_id, scene_id=a.scene_id))
+        self.assertFalse(a.walk)
+        self.assertEqual(a.s.slarm_kills, 0)
         stale_send, old_session = a.s.enviar_inmediato, a.s
         self.play(a, dict(t='atacar', id=901))
         self.assertEqual(a.s.slarm_kills, 1)
@@ -168,7 +188,7 @@ class Tutorial(unittest.TestCase):
         self.assertNotEqual(a.p.entity_id, b.p.entity_id)
         for changed in (dict(revision='wrong'), dict(id=57), dict(scene_id=b.scene_id)):
             self.assertEqual(self.ready(a, {**scene, **changed}), [])
-        move = dict(t='mover', scene_id=a.scene_id, seq=1, ruta=[list(a.xy(150, 74))])
+        move = dict(t='mover', scene_id=a.scene_id, seq=1, ruta=[list(a.xy(157, 74))])
         self.assertEqual(a.handle(move), [])
         self.assertEqual(a.p.tile_x, 152)
         self.assertFalse(received)
@@ -182,8 +202,8 @@ class Tutorial(unittest.TestCase):
         self.assertNotEqual(a.p.tile_x, b.p.tile_x)
         a.handle(move)
         self.assertEqual(received[-1]['t'], 'mueve')
-        self.assertEqual(a.p.tile_x, 150)
-        stale = {**move, 'ruta': [list(a.xy(149, 74))]}
+        self.assertEqual(a.p.tile_x, 155)
+        stale = {**move, 'ruta': [list(a.xy(158, 74))]}
         self.assertEqual(a.handle(stale), [])
         connection.socket.closed = True
         _, _, replacement = registry.claim(token, SimpleNamespace(closed=False))
@@ -191,19 +211,21 @@ class Tutorial(unittest.TestCase):
         new_scene = a.sync()[0]
         self.assertEqual(self.ready(a, scene), [])
         self.ready(a, new_scene)
-        self.assertEqual(received[-1]['t'], 'aparece')
+        self.assertEqual([e['t'] for e in received[-3:]], ['aparece', 'pos', 'mueve'])
+        self.finish(a)
         received.clear()
         registry.release(token, connection)
         self.assertIs(owner.current, replacement)
         self.assertIs(self.world.city[a.player_id], a)
         self.assertEqual(a.handle(stale), [])
         self.assertEqual(a.handle(dict(t='reset', scene_id=scene['scene_id'])), [])
-        self.assertEqual(a.p.tile_x, 150)
+        self.assertEqual(a.p.tile_x, 157)
         self.assertFalse(received)
         a.handle({**stale, 'scene_id': a.scene_id})
-        self.assertEqual(a.p.tile_x, 149)
+        self.finish(a)
+        self.assertEqual(a.p.tile_x, 158)
         self.play(a, dict(t='reset'))
-        self.assertEqual([e['t'] for e in received], ['mueve', 'desaparece'])
+        self.assertEqual([e['t'] for e in received], ['mueve', 'pos', 'desaparece'])
         self.assertEqual(list(self.world.city.values()), [b])
 
     def test_preservation_map_ready_order(self):
@@ -248,3 +270,170 @@ class Tutorial(unittest.TestCase):
         self.assertNotIn((17, b'old animation'), ready)
         self.assertFalse(s.mapa_cargando)
         self.assertFalse(s._mapa_ui_diferida)
+
+    def city_player(self, name, x):
+        game = self.world.new_game()
+        self.addCleanup(game.discard)
+        game.create({**self.form, 'name': name})
+        game.phase, game.p.stage = 'done', 41
+        game.p.tile_x, game.p.tile_y = x, 74
+        self.ready(game, game.sync()[0])
+        return game
+
+    def request_move(self, game, seq, *tiles):
+        return game.handle(dict(t='mover', scene_id=game.scene_id, seq=seq,
+                                ruta=[list(game.xy(*tile)) for tile in tiles]))
+
+    def test_race_both_orders_and_timing(self):
+        a, b = self.city_player('Jade', 149), self.city_player('Indigo', 155)
+        for first, second in ((a, b), (b, a)):
+            with self.subTest(first=first.p.nombre):
+                origin = first.p.tile_x
+                target = (152, 74)
+                sent = first.last_move + 1
+                before = second.last_move
+                self.assertEqual(self.request_move(first, sent, target)[0]['t'], 'mueve')
+                walk = first.walk
+                self.assertAlmostEqual(walk.deadline - self.now, .5)
+                self.assertEqual(self.request_move(second, second.last_move + 1, target)[0]['t'], 'pos')
+                self.assertIsNone(second.walk)
+                self.assertEqual(second.last_move, before)
+                self.now = walk.deadline - .001
+                first.arrive(walk)
+                self.assertEqual(first.p.tile_x, origin)
+                self.assertEqual(self.request_move(first, sent + 1, (151, 74)), [])
+                self.assertEqual(first.last_move, sent)
+                self.finish(first)
+                self.assertEqual(first.p.tile_x, 152)
+                self.assertFalse(self.world.reservations)
+                self.assertEqual(self.request_move(second, second.last_move + 1, target)[0]['t'], 'pos')
+                self.assertEqual(self.request_move(first, sent, (origin, 74)), [])
+                self.assertEqual(self.request_move(first, sent + 2, (origin, 74)), [])
+                self.request_move(first, sent + 1, (origin, 74))
+                self.finish(first)
+                self.assertEqual(first.p.tile_x, origin)
+
+    def test_disconnected_walk_holds_path_and_rejoins_without_overlap(self):
+        a, b = self.city_player('Jade', 149), self.city_player('Indigo', 155)
+        target = (152, 74)
+        self.request_move(a, 1, target)
+        a.disconnect()
+        self.assertEqual(self.request_move(b, 1, target)[0]['t'], 'pos')
+        self.finish(a)
+        self.assertEqual(self.request_move(b, 1, target)[0]['t'], 'mueve')
+        self.ready(a, a.sync()[0])
+        self.assertNotIn((a.p.tile_x, a.p.tile_y), self.world.reservations[b.player_id])
+        self.finish(b)
+        self.assertNotEqual((a.p.tile_x, a.p.tile_y), (b.p.tile_x, b.p.tile_y))
+
+    def test_private_disconnect_drops_deferred_action(self):
+        g = self.game
+        self.play(g, self.form)
+        g.handle(dict(t='hablar', scene_id=g.scene_id, id=19))
+        old = g.walk
+        self.assertIsNotNone(old)
+        start = g.p.tile_x, g.p.tile_y
+        g.disconnect()
+        self.ready(g, g.sync()[0])
+        self.now = old.deadline
+        g.arrive(old)
+        self.assertEqual(g.mid, 0)
+        self.assertEqual((g.p.tile_x, g.p.tile_y), start)
+
+    def test_invalid_routes_and_reservations(self):
+        a, b = self.city_player('Jade', 149), self.city_player('Indigo', 155)
+        for route in ([], [[True, 1]], [[1, 0.5]], [[-1, 0]], [[10**90, 1]],
+                      [[149, 61]], [[150, 61], [155, 61]], [[157, 61]], [[150, 61]] * 65):
+            result = a.handle(dict(t='mover', scene_id=a.scene_id, seq=1, ruta=route))
+            self.assertEqual(result[0]['t'], 'pos', route)
+            self.assertEqual((a.p.tile_x, a.p.tile_y, a.last_move), (149, 74, 0))
+            self.assertFalse(self.world.reservations)
+        self.request_move(a, 1, (152, 74), (153, 74))
+        self.assertIn((151, 74), self.world.reservations[a.player_id])
+        self.assertEqual(self.request_move(b, 1, (151, 74))[0]['t'], 'pos')
+        old = a.walk
+        a.discard()
+        self.assertFalse(self.world.reservations)
+        a.arrive(old)
+        self.assertIsNone(a.p)
+        self.assertEqual(self.request_move(b, 1, (151, 74))[0]['t'], 'mueve')
+
+    def test_corners_walls_and_diagonal_distance(self):
+        from movement import trace
+        from unittest.mock import patch
+        # Small walk mask with one wall immediately east of the start.
+        grid = (3, 3, bytes([0b11111101, 1]))
+        with patch.dict(transitable._cargar(), {41: grid}):
+            self.assertIsNone(trace(41, ((0, 0), (2, 0))))
+            self.assertIsNone(trace(41, ((0, 0), (1, 1))))
+            length, footprint = trace(41, ((0, 1), (1, 2), (2, 2)))
+            self.assertAlmostEqual(length, 2**.5 + 1)
+            self.assertIn((1, 1), footprint)
+
+    def test_approach_defers_and_rechecks_target(self):
+        g = self.game
+        self.play(g, self.form)
+        with self.assertRaises(InvalidAction):
+            g.handle(dict(t='hablar', scene_id=g.scene_id, id=99999))
+        with self.assertRaises(InvalidAction):
+            g.perform('talk', 19, g.version)
+        request = dict(t='hablar', scene_id=g.scene_id, id=19)
+        self.assertEqual(g.handle(request)[0]['t'], 'mueve')
+        self.assertEqual(g.handle(request), [])
+        self.assertEqual(g.mid, 0)
+        g.targets[19] = (0, 0)
+        self.finish(g)
+        self.assertEqual(g.mid, 0)
+        self.assertEqual(g.phase, 'welcome')
+
+
+class WriterIsolation(unittest.IsolatedAsyncioTestCase):
+    async def test_stalled_city_reader_does_not_block_peer_arrival(self):
+        import asyncio
+        from unittest.mock import patch
+        from aiohttp import ClientSession, web
+        from aiohttp.test_utils import TestServer, unused_port
+        from run import application
+
+        original = World.new_game
+        send = web.WebSocketResponse.send_json
+        blocked, release = asyncio.Event(), asyncio.Event()
+        names = iter(('Jade', 'Indigo'))
+
+        def graduate(world):
+            game = original(world)
+            game.create(dict(name=next(names), body='g', hair=2, skin=0, color=0))
+            game.p.stage, game.phase = 41, 'done'
+            game.p.tile_x, game.p.tile_y = 152, 74
+            return game
+
+        async def stall(ws, batch):
+            if any(event['t'] == 'mueve' and 'seq' not in event for event in batch):
+                blocked.set()
+                await release.wait()
+            await send(ws, batch)
+
+        async def join(client, server):
+            ws = await client.ws_connect(server.make_url('/ws'), origin=str(server.make_url('/')).rstrip('/'))
+            scene = (await ws.receive_json())[1]
+            await ws.send_json(dict(t='ready', stage=41, revision=scene['revision'], scene_id=scene['scene_id']))
+            self.assertEqual((await ws.receive_json())[-1]['t'], 'active')
+            return ws, scene['scene_id']
+
+        port = unused_port()
+        with patch.object(World, 'new_game', graduate), patch.object(web.WebSocketResponse, 'send_json', stall):
+            async with TestServer(application(port), port=port) as server, ClientSession() as client:
+                async with asyncio.timeout(10):
+                    slow, _ = await join(client, server)
+                    fast, scene = await join(client, server)
+                    self.assertEqual((await slow.receive_json())[0]['t'], 'aparece')
+                    try:
+                        await fast.send_json(dict(t='mover', seq=1, scene_id=scene, ruta=[[158, 61]]))
+                        await blocked.wait()
+                        self.assertEqual((await fast.receive_json())[0]['t'], 'mueve')
+                        landed = (await fast.receive_json())[0]
+                        self.assertEqual((landed['t'], landed['x'], landed['settled']), ('pos', 158, True))
+                    finally:
+                        release.set()
+                    await slow.close()
+                    await fast.close()
