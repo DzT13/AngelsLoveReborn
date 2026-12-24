@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import platform
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -63,18 +64,24 @@ async def check_images(cache, root, port):
         await browser.close()
 
 
-async def verify(port, root):
+async def verify(port, root, callback_errors):
+    def record_error(loop, context):
+        callback_errors.append(context.get('message', 'asyncio callback error'))
+        loop.default_exception_handler(context)
+
+    asyncio.get_running_loop().set_exception_handler(record_error)
     import assets
     runner = web.AppRunner(run.application(port))
     await runner.setup()
     try:
         await web.TCPSite(runner, '127.0.0.1', port).start()
-        await check_images(assets._cacheado, root, port)
+        # Windows Playwright needs Proactor subprocess support. Keep it on a
+        # separate default loop while the HTTP listener uses a selector.
+        await asyncio.to_thread(asyncio.run, check_images(assets._cacheado, root, port))
         assets._cacheado.directory = root / 'tutorial'
-        smoke = await asyncio.create_subprocess_exec(
-            sys.executable, str(ROOT / 'tests/browser_smoke.py'), '--port', str(port))
-        if await smoke.wait():
-            raise RuntimeError('Tutorial smoke test failed')
+        await asyncio.to_thread(subprocess.run, [
+            sys.executable, '-X', 'utf8', str(ROOT / 'tests/browser_smoke.py'), '--port', str(port)
+        ], check=True)
     finally:
         await runner.cleanup()
 
@@ -87,5 +94,9 @@ if __name__ == '__main__':
     print(platform.system(), platform.release(), 'Python', platform.python_version(), flush=True)
     home = run.prepare(args.client.expanduser().resolve())
     with TemporaryDirectory(dir=home, prefix='w01-') as temp:
-        asyncio.run(verify(args.port, Path(temp)))
+        # Avoid a late Proactor accept attaching to a closed Windows server.
+        errors = []
+        asyncio.run(verify(args.port, Path(temp), errors), loop_factory=asyncio.SelectorEventLoop)
+        if errors:
+            raise RuntimeError(f'Asyncio callback failure during verification: {errors[0]}')
     print('W01 asset replay and tutorial passed.')

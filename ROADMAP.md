@@ -4,7 +4,7 @@
 
 **Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) proves the local tutorial. One player, one tab, one process. Keep it on loopback.
 
-**Active task** — W01. The cache fix passed on Linux. [Windows verification](README.md#w01-windows-cache-check) remains open. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
+**Active task** — W02 · Local content with a separate state server. W01 passed its Windows cache and gameplay checks. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
 
 ## How we track work
 
@@ -15,7 +15,7 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Check | Result | Remaining uncertainty |
 | --- | --- | --- |
 | Local tutorial | Four adapter tests passed on Linux. All four professions reached stage 41. The Chromium test completed the Swordsman route through stages 51, 57 and 41. | Attacks are simplified, monsters do not retaliate, and only selected dialogue branches work. |
-| Windows field test | Player reports success. The log confirms 33 packs and 714 settings. Eight requests raised WinError 5 during cache replacement. | The fix needs a Windows run on the same client build. The log alone does not verify every tutorial step. |
+| Windows field test | Windows 11, Python 3.12.10. All 10 cold/warm pairs passed and the tutorial reached Angel Lyceum. No cache errors in the supplied log. | An asyncio callback raised an assertion during teardown. Track verifier shutdown separately. |
 | Character lifetime | A refresh reconnects to the in-memory game. | Restarting Python clears progress. A second tab is refused. No account ownership exists. |
 | Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. Investigate map-ready message ordering before multiplayer and Shadowblade equipment before enabling that class. |
 
@@ -42,13 +42,13 @@ Keep this file with the code. At the start of a session, read the handoff and se
 
 ### 1 · Fix the Windows issue and test asset delivery
 
-- [ ] **W01 · Active.** Verify 10 cold and 10 warm runs on Windows with zero cache exceptions, failed asset responses or missing graphics. Repeat the tutorial smoke test.
+- [x] **W01 · Passed.** Windows cache reliability and tutorial regression.
   - [x] Reproduce duplicate work for concurrent PNG and JSON requests through different cursor aliases.
   - [x] Share the result by resolved cache path inside one server. Allow unrelated assets to load in parallel.
   - [x] Exercise temporary and persistent write denial, atomic replacement, error reporting, temporary file cleanup and recovery.
   - [x] Replay the affected graphics and rerun the tutorial on Linux.
-  - [ ] Run the [Windows check](README.md#w01-windows-cache-check) and record the outcome.
-- [ ] **W02.** On a second machine, load one map and animated character from a user-selected local content source while a separate server supplies state. Record supported browsers, permissions, startup time and update behavior. Reject an incompatible content revision before entering the map. Review upstream code licenses, branding and asset permissions before sharing builds. Use original fixtures for remote testing until distribution is cleared.
+  - [x] Run the [Windows check](README.md#w01-windows-cache-check) and record the outcome.
+- [ ] **W02 · Active.** On a second machine, load one map and animated character from a user-selected local content source while a separate server supplies state. Record supported browsers, permissions, startup time and update behavior. Reject an incompatible content revision before entering the map. Review upstream code licenses, branding and asset permissions before sharing builds. Use original fixtures for remote testing until distribution is cleared.
 
 **W01 baseline.** All eight Windows traces end in REMAO's [cache writer](https://github.com/frankolivari/REMAO/blob/9a35d7067ba47a8d518618366982067d78eb47c1/server/assets.py#L291-L310) at `os.replace`. Five involved sprite PNGs, one an object PNG and two the same cursor metadata file. [run.py](run.py) dispatches requests to worker threads. A Linux probe with two synchronized requests and a synthetic one-pixel image generated the same entry twice in 10 of 10 cold pairs and zero times in 10 warm pairs. This confirms duplicate work. The cause of Windows access denial is still unverified. Check open file handles and folder permissions if serialization alone does not resolve it.
 
@@ -92,7 +92,7 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 
 ## Session handoff
 
-**Resume W01 at Windows verification.** Use the [PowerShell instructions](README.md#w01-windows-cache-check) with the same AO1 installation that produced the errors. The verifier starts its own server, uses temporary image caches and runs a separate tutorial. Record the Windows version, Python version, commit and outcome here. If access denial recurs, identify the asset, check file handles and permissions, and preserve the failure for investigation. Close W01 only after the Windows check passes. W02 remains queued.
+**Continue W02.** Validate the local content path using original fixtures and a separate state server. Keep AO services bound to loopback.
 
 [ImageCache](asset_cache.py) runs after REMAO resolves aliases and uses its existing single-file writer. A blocked write gets three retries after 10, 30 and 90 ms. Persistent denial is logged and propagated. The cache coordinates threads in one process. Keep both submodules pinned.
 
@@ -101,3 +101,5 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 | Tutorial | 1517f27 · Linux Python 3.12 and Chromium | 4 adapter tests passed. Browser reached stage 41 at the end of the guided route. | Demonstrated |
 | W01 | 1517f27 · Windows report and Linux cache probe | 8 access denials. Duplicate generation confirmed under forced overlap. | Baseline |
 | W01 | [66996e6](https://github.com/DzT13/AngelsLoveReborn/commit/66996e6a001980a67a31f53ba73dc824b7edbbe2) · Linux Python 3.12.14 and Chromium | 9 tests passed. 10 cold and 10 warm rounds passed across 320 asset requests. All images decoded with matching dimensions. No warm rewrites. A fresh tutorial reached stage 41 with no browser or HTTP errors. | Windows pending |
+| W01 | Player report · Windows 11, Python 3.12.10 · exact revision unreported | 33 packs, 714 settings, 10 cold and 10 warm passes. Guide Palace → Fighting Palace → Angel Lyceum with 18 gold. No cache or asset failures reported. | Passed |
+| Verifier cleanup | Same Windows run | A late Proactor accept reached Server._attach after the listener closed. The final success message missed that callback exception. | Windows retest pending |
