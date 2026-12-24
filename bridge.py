@@ -13,6 +13,7 @@ import personajes
 import presencia
 from session import Session
 import transitable
+from setup_local import MAP_META
 
 
 JOBS = {
@@ -63,6 +64,8 @@ class World:
     """One native handler owner. Browser sessions stay out of native shared rooms."""
     def __init__(self):
         self.ids = count(1_000_000)
+        self.city_id = next(self.ids)
+        self.city = {}  # Active browser players only, keyed by stable player ID.
         self.server = app.Servidor('127.0.0.1', 0)
 
     def new_game(self):
@@ -76,8 +79,56 @@ class Game:
         self.player_id = next(world.ids)
         self.p = self.s = self.room_id = self.scene_id = None
         self.version = 0
+        self.send = None
+        self.active = False
+
+    def broadcast(self, event):
+        for other in self.world.city.values():
+            if other is not self and other.send:
+                other.send([event])
+
+    def leave(self):
+        self.active = False
+        if self.world.city.pop(self.player_id, None) is self:
+            self.broadcast(dict(t='desaparece', id=self.p.entity_id))
+
+    def disconnect(self):
+        self.leave()
+        self.send = None
+
+    def avatar(self):
+        p = self.p
+        x, y = self.xy(p.tile_x, p.tile_y)
+        return dict(id=p.entity_id, tipo='jugador', nombre=p.nombre, x=x, y=y,
+                    dir=7, vel=VELOCITY, capas=layers(self.style, self.s.inventario))
+
+    def admit(self, m):
+        p = self.p
+        if self.active or m.get('stage') != p.stage or m.get('revision') != MAP_META[p.stage]['v']:
+            return []
+        events = []
+        if p.stage == 41:
+            # Native graduation uses one tile. Separate simultaneous arrivals so
+            # both sprites are visible. Reconnect preserves the accepted position.
+            if self.arriving:
+                occupied = {(g.p.tile_x, g.p.tile_y) for g in self.world.city.values()}
+                for dx in (0, 3, -3, 6, -6, 1, -1, 4, -4, 7, -7):
+                    tile = p.tile_x + dx, p.tile_y
+                    if tile not in occupied and transitable.se_pisa(41, *tile):
+                        p.tile_x, p.tile_y = tile
+                        break
+                self.arriving = False
+            x, y = self.xy(p.tile_x, p.tile_y)
+            events.append(dict(t='pos', id=p.entity_id, x=x, y=y))
+            events.extend(dict(t='aparece', e=other.avatar()) for other in self.world.city.values())
+            self.broadcast(dict(t='aparece', e=self.avatar()))
+            self.world.city[self.player_id] = self
+        self.active = True
+        self.s.mapa_cargando = False
+        return events + [dict(t='active', scene_id=self.scene_id)]
 
     def discard(self):
+        self.leave()
         if self.s is not None:
             old = self.s
             old.cerrada = old.desconectado = True
@@ -140,9 +191,12 @@ class Game:
 
     def scene(self):
         s, p = self.s, self.p
-        # Reconnect replaces the scene but keeps the private room and character.
+        self.leave()
+        self.last_move = 0
+        s.mapa_cargando = True
         if self.room_id is None or self.room_stage != p.stage:
-            self.room_id = next(self.world.ids)
+            self.arriving = p.stage == 41
+            self.room_id = self.world.city_id if self.arriving else next(self.world.ids)
             self.room_stage = p.stage
         self.scene_id = next(self.world.ids)
         self.height = assets.info_mapa(p.stage)['alto']
@@ -166,11 +220,9 @@ class Game:
                     x, y = self.xy(m.tile_x, m.tile_y)
                     entities[eid] = dict(id=eid, tipo='monstruo', nombre=m.nombre, sprite=m.sprite,
                                          x=x, y=y, dir=7, hp=round(100 * m.hp / m.hp_max))
-        x, y = self.xy(p.tile_x, p.tile_y)
-        entities[p.entity_id] = dict(id=p.entity_id, tipo='jugador', nombre=p.nombre, x=x, y=y,
-                                     dir=7, vel=VELOCITY, capas=layers(self.style, s.inventario))
-        s.mapa_cargando = False
+        entities[p.entity_id] = self.avatar()
         return [dict(t='mapa', yo=p.entity_id, id=p.stage, nombre=MAPS[p.stage],
+                     revision=MAP_META[p.stage]['v'],
                      character_id=p.char_id, room_id=self.room_id, scene_id=self.scene_id),
                 dict(t='entidades', lista=list(entities.values()))]
 
@@ -258,9 +310,6 @@ class Game:
 
     def handle(self, m):
         kind = m.get('t')
-        if kind == 'reset':
-            self.discard()
-            return self.sync()
         if self.p is None:
             if kind == 'preview':
                 return [dict(t='preview', capas=layers(look(m), {2: 26}))]
@@ -268,8 +317,24 @@ class Game:
                 self.create(m)
                 return self.sync()
             return []
+        if type(m.get('scene_id')) is not int or m['scene_id'] != self.scene_id:
+            return []
+        if kind == 'ready':
+            return self.admit(m)
+        if not self.active:
+            return []
+        if kind == 'reset':
+            self.discard()
+            return self.sync()
         if kind == 'mover':
-            return self.move(m.get('ruta'))
+            seq = m.get('seq')
+            if type(seq) is not int or seq <= self.last_move:
+                return []
+            self.last_move = seq
+            events = self.move(m.get('ruta'))
+            if self.p.stage == 41 and events[0]['t'] == 'mueve':
+                self.broadcast(events[0])
+            return events
         if kind not in ('hablar', 'atacar', 'action'):
             return []
         guide = self.guide()

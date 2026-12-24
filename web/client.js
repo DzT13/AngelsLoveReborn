@@ -45,7 +45,7 @@ al('session', m => {
 al('creator', () => {
   E.ents.clear();
   E.yo = null;
-  for (const key of ['stage', 'phase', 'characterId', 'roomId', 'sceneId']) delete $('game').dataset[key];
+  for (const key of ['stage', 'phase', 'characterId', 'roomId', 'sceneId', 'admission']) delete $('game').dataset[key];
   busy = false;
   active = true;
   E.pantalla = 'login';
@@ -72,14 +72,39 @@ al('mapa', m => {
   $('game').dataset.characterId = m.character_id;
   $('game').dataset.roomId = m.room_id;
   $('game').dataset.sceneId = m.scene_id;
-  active = true;
+  $('game').dataset.admission = 'loading';
   busy = false;
-  notice('');
+  active = true;
   layers = [];
-  E.pantalla = 'juego';
-  $('start').hidden = true;
-  $('game').hidden = false;
+  E.pantalla = 'login';
+  $('start').hidden = $('game').hidden = true;
   $('location').textContent = '✦  ' + m.nombre;
+  notice('Loading ' + m.nombre + '…', true);
+  // A previous load can clear REMAO's loading flag during a reconnect.
+  // Require the new map object even on a same-stage reload.
+  const previous = E.mapa;
+  function checkMap() {
+    if (!E.conectado || $('game').dataset.sceneId !== String(m.scene_id)) return;
+    if (E.mapa === previous || E.cargando) return setTimeout(checkMap, 40);
+    const map = E.mapa;
+    const cells = map?.ancho * map?.alto;
+    if (map?.id !== m.id || map.v !== m.revision || !cells ||
+        map.suelo?.length !== cells || map.paso?.length !== cells ||
+        map.objetos?.length !== map.object_count || !E.ents.has(m.yo)) {
+      notice('Map data is incomplete or outdated. Refresh to retry.', true);
+      return;
+    }
+    $('game').dataset.admission = 'ready';
+    mandar({ t: 'ready', stage: map.id, revision: map.v });
+  }
+  checkMap();
+});
+al('active', m => {
+  if ($('game').dataset.sceneId !== String(m.scene_id)) return;
+  $('game').dataset.admission = 'active';
+  E.pantalla = 'juego';
+  $('game').hidden = false;
+  notice('');
   avisar();
 });
 al('guide', m => {

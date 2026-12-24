@@ -14,6 +14,7 @@ WEB = ROOT / 'deps/remao/game/web'
 SOURCE = ROOT / 'deps/preservation'
 LOCAL = ROOT / '.runtime'
 STAGES = (51, 57, 41)
+MAP_META = {}
 
 
 def prepare(client):
@@ -90,6 +91,14 @@ def prepare(client):
         flags = assets.banderas_mapa(stage)
         if not w or not h or len(flags) != w*h:
             raise ValueError(f'Invalid grid for stage {stage}')
+        # REMAO uses the v field to version the floor, collision and object URLs.
+        floor = assets.suelo_mapa(stage)
+        objects = assets.objetos_mapa(stage)['objetos']
+        digest = hashlib.sha256(f'{stage}:{w}:{h}:'.encode())
+        digest.update(flags)
+        digest.update(floor)
+        digest.update(json.dumps(objects, separators=(',', ':')).encode())
+        MAP_META[stage] = dict(v=digest.hexdigest(), object_count=len(objects))
         bits = bytearray((w*h+7)//8)
         for i, flag in enumerate(flags):
             if flag & 3 == 0:

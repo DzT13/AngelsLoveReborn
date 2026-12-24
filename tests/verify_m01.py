@@ -18,7 +18,8 @@ def create(page, name, body):
     page.wait_for_function("name => document.getElementById('player').textContent === name", arg=name)
     page.wait_for_function("""async () => {
       const { E } = await import('/js/state.js');
-      return E.mapa?.id === 51 && E.mapa.suelo && E.ents.has(E.yo);
+      return document.getElementById('game').dataset.admission === 'active' &&
+        E.mapa?.id === 51 && E.mapa.suelo && E.ents.has(E.yo);
     }""")
 
 
@@ -76,7 +77,7 @@ def check_ownership(a, b):
     print('Two simultaneous Guide Palace players with private rooms', flush=True)
 
     duplicate = first.new_page()
-    duplicate.goto(url)
+    duplicate.goto(a.url)
     duplicate.wait_for_selector('#toast:text("active in another tab")')
     assert duplicate.locator('#enter').is_disabled()
     duplicate.close()
@@ -114,7 +115,7 @@ def check_ownership(a, b):
     print('Restart, character replacement and other player reconnect stayed isolated', flush=True)
 
 
-def check_tutorial(a, b):
+def graduate(a, b):
     create(a, 'Indigo', 'b')
     create(b, 'Jade', 'g')
     stages = {a: [], b: []}
@@ -126,16 +127,24 @@ def check_tutorial(a, b):
             choice = job if phase == 'job' else page.locator('#choices button').first.get_attribute('data-choice')
             act(page, choice)
         one, two = snapshot(a), snapshot(b)
-        assert one['roomId'] != two['roomId']
-        assert one['names'] == ['Indigo'] and two['names'] == ['Jade']
+        if one['stage'] != '41' or two['stage'] != '41':
+            assert one['roomId'] != two['roomId']
+            assert one['names'] == ['Indigo'] and two['names'] == ['Jade']
         for page, state in ((a, one), (b, two)):
             if stages[page][-1:] != [state['stage']]:
                 stages[page].append(state['stage'])
         if one['phase'] == two['phase'] == 'done':
             break
-    for page, job in ((a, 'Bowman'), (b, 'Warrior')):
+    for page in (a, b):
         assert stages[page] == ['51', '57', '41'], stages[page]
-        page.wait_for_function("async () => (await import('/js/state.js')).E.mapa?.id === 41")
+        assert snapshot(page)['phase'] == 'done'
+
+
+def check_tutorial(a, b):
+    graduate(a, b)
+    for page in (a, b):
+        page.wait_for_selector('#game[data-admission="active"]', state='attached')
+    for page, job in ((a, 'Bowman'), (b, 'Warrior')):
         state = snapshot(page)
         assert state['phase'] == 'done' and state['job'] == job and '18 gold' in state['stats'], state
         resume(page, state)

@@ -1,5 +1,6 @@
-"""Local-only HTTP assets and isolated browser sessions."""
+"""Local-only HTTP assets and shared Angel Lyceum."""
 import argparse
+from contextlib import suppress
 import asyncio
 import json
 import logging
@@ -9,7 +10,7 @@ import re
 from aiohttp import WSMsgType, web
 
 from player_sessions import PlayerRegistry
-from setup_local import prepare, ROOT, WEB, STAGES
+from setup_local import prepare, ROOT, WEB, STAGES, MAP_META
 
 
 def tints(value):
@@ -47,7 +48,8 @@ def resource(path, tint):
         if stage not in STAGES:
             raise web.HTTPNotFound()
         if suffix == '.json':
-            return {k: v for k, v in assets.info_mapa(stage).items() if k != 'musica'}
+            info = {k: v for k, v in assets.info_mapa(stage).items() if k != 'musica'}
+            return {**info, **MAP_META[stage]}
         if suffix == '/fondo.png':
             return assets.fondo_mapa(stage)[0]
         methods = {'/suelo.bin': assets.suelo_mapa, '/paso.bin': assets.banderas_mapa,
@@ -87,13 +89,14 @@ async def api(request):
     else:
         mime = 'image/png' if path.endswith('.png') else 'application/octet-stream'
         response = web.Response(body=data, content_type=mime)
-    response.headers['Cache-Control'] = 'private, max-age=3600'
+    metadata = re.fullmatch(r'mapa/\d+\.json', path)
+    response.headers['Cache-Control'] = 'no-store' if metadata else 'private, max-age=3600'
     return response
 
 
 async def frontend(request):
     path = request.path.lstrip('/') or 'index.html'
-    if path in ('index.html', 'client.js', 'style.css'):
+    if path in ('index.html', 'client.js', 'session.js', 'style.css'):
         file = ROOT / 'web' / path
     elif re.fullmatch(r'(js|vendor)/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_.-]+\.m?js', path):
         file = WEB / path
@@ -134,14 +137,44 @@ def application(port):
             return ws
 
         token, player, connection = claim
+        # One FIFO per connection orders replies with peer events. No world
+        # mutation awaits network I/O, even when another browser stops reading.
+        pending = asyncio.Queue(maxsize=128)
+        writer = None
+        closing = False
+
+        def send(batch):
+            nonlocal closing
+            if closing or player.current is not connection:
+                return
+            try:
+                pending.put_nowait(batch)
+            except asyncio.QueueFull:
+                closing = True
+                asyncio.create_task(ws.close(code=1013, message=b'Reconnect to resync'))
+
+        async def write_batches():
+            try:
+                while True:
+                    batch = await pending.get()
+                    if player.current is not connection or ws.closed:
+                        return
+                    await ws.send_json(batch)
+            except ConnectionError:
+                await ws.close()
+
         try:
             ws.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict')
             await ws.prepare(request)
+            if player.current is not connection:
+                return ws
+            writer = asyncio.create_task(write_batches())
             game = player.game
+            game.send = send
             hello = dict(t='session', player_id=game.player_id, connection_id=connection.id)
-            await ws.send_json([hello, *game.sync()])
+            send([hello, *game.sync()])
             async for msg in ws:
-                if player.current is not connection or msg.type != WSMsgType.TEXT:
+                if closing or player.current is not connection or msg.type != WSMsgType.TEXT:
                     break
                 try:
                     m = msg.json()
@@ -154,9 +187,13 @@ def application(port):
                     logging.exception('Preservation action failed')
                     events = [dict(t='notice', text='Action failed. Check the server console or restart the tutorial.')]
                 if events:
-                    await ws.send_json(events)
+                    send(events)
         finally:
             registry.release(token, connection)
+            if writer is not None:
+                writer.cancel()
+                with suppress(asyncio.CancelledError):
+                    await writer
         return ws
 
     app = web.Application(middlewares=[local])

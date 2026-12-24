@@ -33,6 +33,9 @@ class PlayerRegistry:
             player = self.players[token] = Player(self.new_game())
         elif player.current is not None and not player.current.socket.closed:
             return None
+        if player.current is not None:
+            # The closed socket's receive loop may still be unwinding.
+            player.game.disconnect()
         if player.expiry is not None:
             player.expiry.cancel()
             player.expiry = None
@@ -45,6 +48,7 @@ class PlayerRegistry:
         if player is None or player.current is not connection:
             return
         player.current = None
+        player.game.disconnect()
         player.expiry = asyncio.get_running_loop().call_later(
             self.grace, self._expire, token, player)
 
