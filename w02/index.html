@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lantern Yard · Local content test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/yard.css">
+</head>
+<body>
+<main>
+  <header><div><small>ANGELS LOVE REBORN &nbsp; / &nbsp; W02</small>
+    <h1>Lantern Yard</h1></div>
+    <span id="status" role="status">Connecting…</span></header>
+  <section id="picker">
+    <div class="lantern" aria-hidden="true"></div>
+    <h2>Bring the yard to life</h2>
+    <p>Choose <b>lantern-yard.json</b> from the fixtures folder.<br>
+    Your browser reads the map and fox animation locally.</p>
+    <label class="pick">Choose local file<input id="file" type="file" accept=".json" disabled></label>
+    <p id="message" role="alert"></p>
+  </section>
+  <section id="play" hidden>
+    <canvas id="map" width="480" height="288" aria-label="A fox in a tree-lined courtyard"></canvas>
+    <div class="row">
+      <div><strong id="tile"></strong><br><span id="hint">Walk with the arrow keys</span></div>
+      <div id="arrows">
+        <button data-move="left" aria-label="Left">←</button>
+        <button data-move="up" aria-label="Up">↑</button>
+        <button data-move="down" aria-label="Down">↓</button>
+        <button data-move="right" aria-label="Right">→</button>
+      </div>
+    </div>
+  </section>
+  <footer><span id="revision"></span><span id="timing"></span></footer>
+</main>
+<script type="module" src="/yard.js"></script>
+</body>
+</html>
