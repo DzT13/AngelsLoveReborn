@@ -2,9 +2,9 @@
 
 **Goal** — An invited player opens a browser or an installed Windows app, joins the same private server, plays alongside a friend and returns to the same character after a server restart.
 
-**Current build** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) proves the local tutorial. One player, one tab, one process. Keep it on loopback.
+**Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) proves the local tutorial. One player, one tab, one process. Keep it on loopback.
 
-**Next task** — W01, Windows cache reliability. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
+**Active task** — W01. The cache fix passed on Linux. [Windows verification](README.md#w01-windows-cache-check) remains open. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
 
 ## How we track work
 
@@ -15,7 +15,7 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Check | Result | Remaining uncertainty |
 | --- | --- | --- |
 | Local tutorial | Four adapter tests passed on Linux. All four professions reached stage 41. The Chromium test completed the Swordsman route through stages 51, 57 and 41. | Attacks are simplified, monsters do not retaliate, and only selected dialogue branches work. |
-| Windows field test | Player reports success. The log confirms 33 packs and 714 settings. Eight requests raised WinError 5 during cache replacement. | Windows cache reliability remains open. The log alone does not verify every tutorial step. |
+| Windows field test | Player reports success. The log confirms 33 packs and 714 settings. Eight requests raised WinError 5 during cache replacement. | The fix needs a Windows run on the same client build. The log alone does not verify every tutorial step. |
 | Character lifetime | A refresh reconnects to the in-memory game. | Restarting Python clears progress. A second tab is refused. No account ownership exists. |
 | Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. Investigate map-ready message ordering before multiplayer and Shadowblade equipment before enabling that class. |
 
@@ -33,7 +33,7 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Order | Deliverable | What proves it works |
 | --- | --- | --- |
 | 0 · Demonstrated | Local character creation and tutorial | Raphael, equipment, document purchase, two Slarms and Lyceum arrival verified. Preserve this regression test. |
-| 1 · Next | Reliable local client and content feasibility | W01–W02 pass. A Windows run starts cleanly and we know how an invited browser gets its graphics. |
+| 1 · Active | Reliable local client and content feasibility | W01–W02 pass. A Windows run starts cleanly and we know how an invited browser gets its graphics. |
 | 2 | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
 | 3 | Durable progression | P01–P03 pass. A player recovers after a crash without lost or duplicated items. |
 | 4 | Browser and Windows app together | C01–C02 pass. Each client can resume the same account, and two different accounts can play together. |
@@ -42,10 +42,15 @@ Keep this file with the code. At the start of a session, read the handoff and se
 
 ### 1 · Fix the Windows issue and test asset delivery
 
-- [ ] **W01 · Next.** Add a regression test for simultaneous image and metadata requests against an empty cache. Coalesce work by the final cache key, including fallback aliases. Keep unrelated assets parallel. Test temporary denial and persistent denial separately. Preserve atomic replacement, report persistent errors and clean up temporary files. Verify 10 cold and 10 warm runs on Windows with zero cache exceptions, failed asset responses or missing graphics. Repeat the tutorial smoke test.
+- [ ] **W01 · Active.** Verify 10 cold and 10 warm runs on Windows with zero cache exceptions, failed asset responses or missing graphics. Repeat the tutorial smoke test.
+  - [x] Reproduce duplicate work for concurrent PNG and JSON requests through different cursor aliases.
+  - [x] Share the result by resolved cache path inside one server. Allow unrelated assets to load in parallel.
+  - [x] Exercise temporary and persistent write denial, atomic replacement, error reporting, temporary file cleanup and recovery.
+  - [x] Replay the affected graphics and rerun the tutorial on Linux.
+  - [ ] Run the [Windows check](README.md#w01-windows-cache-check) and record the outcome.
 - [ ] **W02.** On a second machine, load one map and animated character from a user-selected local content source while a separate server supplies state. Record supported browsers, permissions, startup time and update behavior. Reject an incompatible content revision before entering the map. Review upstream code licenses, branding and asset permissions before sharing builds. Use original fixtures for remote testing until distribution is cleared.
 
-**W01 evidence.** All eight Windows traces end in REMAO's [cache writer](https://github.com/frankolivari/REMAO/blob/9a35d7067ba47a8d518618366982067d78eb47c1/server/assets.py#L291-L310) at `os.replace`. Five involved sprite PNGs, one an object PNG and two the same cursor metadata file. [run.py](run.py) dispatches requests to worker threads. A Linux probe with two synchronized requests and a synthetic one-pixel image generated the same entry twice in 10 of 10 cold pairs and zero times in 10 warm pairs. This confirms duplicate work. The cause of Windows access denial is still unverified. Check open file handles and folder permissions if serialization alone does not resolve it.
+**W01 baseline.** All eight Windows traces end in REMAO's [cache writer](https://github.com/frankolivari/REMAO/blob/9a35d7067ba47a8d518618366982067d78eb47c1/server/assets.py#L291-L310) at `os.replace`. Five involved sprite PNGs, one an object PNG and two the same cursor metadata file. [run.py](run.py) dispatches requests to worker threads. A Linux probe with two synchronized requests and a synthetic one-pixel image generated the same entry twice in 10 of 10 cold pairs and zero times in 10 warm pairs. This confirms duplicate work. The cause of Windows access denial is still unverified. Check open file handles and folder permissions if serialization alone does not resolve it.
 
 ### 2 · Prove shared play before expanding the world
 
@@ -87,9 +92,12 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 
 ## Session handoff
 
-**Start with W01 only.** Read `run.py`, the pinned REMAO cache writer and the W01 evidence above. Build a deterministic concurrent cache test with synthetic assets, implement the smallest fix in the adapter, then run the adapter suite and Chromium test. Leave Windows verification explicitly pending if only Linux is available. Keep both submodules pinned. Update this section and the evidence table before moving on.
+**Resume W01 at Windows verification.** Use the [PowerShell instructions](README.md#w01-windows-cache-check) with the same AO1 installation that produced the errors. The verifier starts its own server, uses temporary image caches and runs a separate tutorial. Record the Windows version, Python version, commit and outcome here. If access denial recurs, identify the asset, check file handles and permissions, and preserve the failure for investigation. Close W01 only after the Windows check passes. W02 remains queued.
+
+[ImageCache](asset_cache.py) runs after REMAO resolves aliases and uses its existing single-file writer. A blocked write gets three retries after 10, 30 and 90 ms. Persistent denial is logged and propagated. The cache coordinates threads in one process. Keep both submodules pinned.
 
 | Task | Build and environment | Evidence | Status |
 | --- | --- | --- | --- |
 | Tutorial | 1517f27 · Linux Python 3.12 and Chromium | 4 adapter tests passed. Browser reached stage 41 at the end of the guided route. | Demonstrated |
-| W01 | 1517f27 · Windows report and Linux cache probe | 8 access denials. Duplicate generation confirmed under forced overlap. | Next |
+| W01 | 1517f27 · Windows report and Linux cache probe | 8 access denials. Duplicate generation confirmed under forced overlap. | Baseline |
+| W01 | [66996e6](https://github.com/DzT13/AngelsLoveReborn/commit/66996e6a001980a67a31f53ba73dc824b7edbbe2) · Linux Python 3.12.14 and Chromium | 9 tests passed. 10 cold and 10 warm rounds passed across 320 asset requests. All images decoded with matching dimensions. No warm rewrites. A fresh tutorial reached stage 41 with no browser or HTTP errors. | Windows pending |
