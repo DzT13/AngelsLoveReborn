@@ -1,0 +1,95 @@
+# Angels Love Reborn · Launch tracker
+
+**Goal** — An invited player opens a browser or an installed Windows app, joins the same private server, plays alongside a friend and returns to the same character after a server restart.
+
+**Current build** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) proves the local tutorial. One player, one tab, one process. Keep it on loopback.
+
+**Next task** — W01, Windows cache reliability. **Next multiplayer demo** — Two players see each other in Angel Lyceum, one reconnects during a move, then both recover their last committed positions after a restart.
+
+## How we track work
+
+Keep this file with the code. At the start of a session, read the handoff and select one ready task. Mark it **Active**. At the end, check the box only after the pass condition is demonstrated. Add a short evidence row with the commit, environment, test and result. Record outstanding failures and replace the handoff. Keep raw logs, user paths, credentials, saves and game files private.
+
+## What we know
+
+| Check | Result | Remaining uncertainty |
+| --- | --- | --- |
+| Local tutorial | Four adapter tests passed on Linux. All four professions reached stage 41. The Chromium test completed the Swordsman route through stages 51, 57 and 41. | Attacks are simplified, monsters do not retaliate, and only selected dialogue branches work. |
+| Windows field test | Player reports success. The log confirms 33 packs and 714 settings. Eight requests raised WinError 5 during cache replacement. | Windows cache reliability remains open. The log alone does not verify every tutorial step. |
+| Character lifetime | A refresh reconnects to the in-memory game. | Restarting Python clears progress. A second tab is refused. No account ownership exists. |
+| Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. Investigate map-ready message ordering before multiplayer and Shadowblade equipment before enabling that class. |
+
+[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py)
+
+## Decisions for the first private pilot
+
+- **One world.** Keep Preservation as the candidate for game rules. Give each player a separate session and let one server process own shared state. REMAO handles display and input. The server validates movement, inventory, rewards and transitions. Never trust a client-supplied character ID or balance.
+- **One client codebase.** Start with the browser. Try a Windows WebView2 shell around the same web UI and protocol. The installed app must launch without a terminal or a local Python game server. Treat this as a proposed standalone client. Compatibility with the original native executable is a separate investigation.
+- **Separate content from play.** Today's Python process reads local packs and serves graphics on loopback. A hosted browser cannot silently read a visitor's installation. Test explicit folder selection and local processing, or a local asset helper where needed. Confirm what can be distributed before choosing hosted assets. A helper installation must be disclosed in the browser requirements.
+- **Keep the first release small.** One invite-only group, four tested professions, the tutorial, a shared Lyceum and one repeatable outing. Use a proposed pilot cap of 10 simultaneous players until measured. No public signups, cash shop, player trading or broad content rollout in this pilot.
+
+## Milestones and pass conditions
+
+| Order | Deliverable | What proves it works |
+| --- | --- | --- |
+| 0 · Demonstrated | Local character creation and tutorial | Raphael, equipment, document purchase, two Slarms and Lyceum arrival verified. Preserve this regression test. |
+| 1 · Next | Reliable local client and content feasibility | W01–W02 pass. A Windows run starts cleanly and we know how an invited browser gets its graphics. |
+| 2 | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
+| 3 | Durable progression | P01–P03 pass. A player recovers after a crash without lost or duplicated items. |
+| 4 | Browser and Windows app together | C01–C02 pass. Each client can resume the same account, and two different accounts can play together. |
+| 5 | First complete play session | G01–G03 pass. Friends finish training, leave the city, complete an encounter and return with a saved reward. |
+| 6 | Private launch | L01–L03 pass. Operators can invite, support, update, restore and roll back safely. |
+
+### 1 · Fix the Windows issue and test asset delivery
+
+- [ ] **W01 · Next.** Add a regression test for simultaneous image and metadata requests against an empty cache. Coalesce work by the final cache key, including fallback aliases. Keep unrelated assets parallel. Test temporary denial and persistent denial separately. Preserve atomic replacement, report persistent errors and clean up temporary files. Verify 10 cold and 10 warm runs on Windows with zero cache exceptions, failed asset responses or missing graphics. Repeat the tutorial smoke test.
+- [ ] **W02.** On a second machine, load one map and animated character from a user-selected local content source while a separate server supplies state. Record supported browsers, permissions, startup time and update behavior. Reject an incompatible content revision before entering the map. Review upstream code licenses, branding and asset permissions before sharing builds. Use original fixtures for remote testing until distribution is cleared.
+
+**W01 evidence.** All eight Windows traces end in REMAO's [cache writer](https://github.com/frankolivari/REMAO/blob/9a35d7067ba47a8d518618366982067d78eb47c1/server/assets.py#L291-L310) at `os.replace`. Five involved sprite PNGs, one an object PNG and two the same cursor metadata file. [run.py](run.py) dispatches requests to worker threads. A Linux probe with two synchronized requests and a synthetic one-pixel image generated the same entry twice in 10 of 10 cold pairs and zero times in 10 warm pairs. This confirms duplicate work. The cause of Windows access denial is still unverified. Check open file handles and folder permissions if serialization alone does not resolve it.
+
+### 2 · Prove shared play before expanding the world
+
+- [ ] **M01.** Replace the single `game` and `current` in [run.py](run.py) with a session registry. Separate connection, player, character, room instance and scene IDs. Preserve one world owner. Check Preservation's global registries and delayed callbacks. Two browser contexts create different characters, and resetting one cannot affect the other.
+- [ ] **M02.** Implement loading → ready → active admission with the correct map revision. Assign unique entity IDs. Keep personal tutorial progress isolated. Put both players into a shared Lyceum. A late close, old scene or stale movement cannot remove or move a reconnected player. Check the upstream map-ready ordering issue with a fully initialized server.
+- [ ] **M03.** Validate collision, elapsed travel time, interaction range and target ownership on the server. Serialize competing moves. Two players racing for one tile produce one winner. Replayed moves, gaps, invalid coordinates and premature inputs cause no extra mutation. A stalled reader cannot freeze another player.
+- [ ] **M04.** Persist identity and position to a temporary SQLite database before announcing success. Simulate failed writes, dropped replies, a restart and two isolated instances of one map. Run the [ALO-RE T01–T15 matrix](https://github.com/DzT13/ALO-RE/blob/main/docs/04-validation.md) on a small original grid and repeat collision, reconnect and restart in Lyceum. Log 100 alternating moves, median, p95, queue depth and recovery time. Proposed local targets are p95 below 250 ms and reconnect below 3 seconds once reachable.
+
+**Decision after M04.** Continue using Preservation if these tests pass without a second simulation. If shared globals leak across players or rooms, isolate those modules and rerun the failing case before adding content. Keep the independent grid as a regression fixture.
+
+### 3 · Make a character worth keeping
+
+- [ ] **P01.** Add invite-only accounts, authenticated sessions and character ownership. Use an established password hashing library, revocable sessions and login throttling. Deny cross-account reads, resets and actions. Define how a second login takes over safely.
+- [ ] **P02.** Version the save schema outside the rebuildable `.runtime` cache. Save appearance, profession, skills, level, HP, currency, equipment, item identities, quest checkpoints and location. Restart mid-tutorial, after buying the document and after graduation. Verify all four professions recover correctly.
+- [ ] **P03.** Make purchases, drops, rewards and transfers transactional. Give every item instance a stable identity and each accepted operation a durable receipt. Retry after a lost response and after a process crash. Charge once, grant once, and show the resulting balance. Two identical-looking items remain distinct.
+
+### 4 · Ship one experience through two clients
+
+- [ ] **C01.** Build the Windows shell using the same versioned HTTP and WebSocket contract as the browser. Test installation, content selection, permission prompts, update, uninstall and reconnect on a clean Windows machine without developer tools. Restrict navigation and native access to approved functions.
+- [ ] **C02.** Player A on the browser and player B on Windows see each other, move and transfer maps. Sign A out and resume A on Windows. Verify inventory, location and progression match. An old client receives a clear update prompt before it can change state.
+
+### 5 · Build the first repeatable outing
+
+- [ ] **G01.** Replace tutorial shortcuts with working inventory, equipment, shop and skill controls. Make instructions match the controls. Test all four jobs, interrupted dialogue and re-entry.
+- [ ] **G02.** Implement one bounded encounter with server-timed attacks, aggro, retaliation, skill costs, death, revival and loot ownership. Resolve simultaneous kills and disconnects without double credit.
+- [ ] **G03.** Connect one approved quest and a nearby hunting map to Lyceum. Two friends form a party, leave, finish the objective, collect one reward each and return. Verify both portal directions, shared credit, saved progress and the next objective.
+
+### 6 · Run a private pilot
+
+- [ ] **L01.** Separate development, staging and pilot data. Enable HTTPS/WSS, authenticated access, origin checks, message limits, rate limits, restricted admin roles, redacted logs and moderation actions. Test rejected access and session revocation. Keep native server and database ports private.
+- [ ] **L02.** Create a backup, restore into a clean environment, verify balances and quest state, then rehearse a failed migration and rollback. Document who can stop admissions, recover data and communicate an incident. Agree on acceptable downtime and data loss before invites.
+- [ ] **L03.** Exercise 10 concurrent test players for one hour, including reconnects, transfers and both client types. Record CPU, memory, latency, disconnects and failed saves. Require no cross-account leaks, duplicated rewards, lost committed progress or unresolved launch blockers. Confirm distribution rights, publish supported versions and recovery instructions, then invite a small first group.
+
+## Inspiration and later work
+
+[ALO-RE architecture](https://github.com/DzT13/ALO-RE/blob/main/docs/02-architecture.md) and its [browser contract](https://github.com/DzT13/ALO-RE/blob/main/docs/03-browser-contract.md) proposed an independent test world. The working adapter changes the starting point. Its single-player success still leaves those multiplayer tests open.
+
+The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-reao-guide.md) describe a player journey from learning where a reward comes from to finding a group, finishing a run and spending the reward. Aim for that connected experience first. After the pilot, prioritize an item and quest guide, party finder, a single instanced challenge with a reward receipt, then production, pets, guilds and helper settings according to player feedback. The [73 feature groups](https://github.com/DzT13/ALO-RE/blob/main/docs/06-feature-catalog.md) are research leads. Public documentation does not establish backend ancestry or feature parity.
+
+## Session handoff
+
+**Start with W01 only.** Read `run.py`, the pinned REMAO cache writer and the W01 evidence above. Build a deterministic concurrent cache test with synthetic assets, implement the smallest fix in the adapter, then run the adapter suite and Chromium test. Leave Windows verification explicitly pending if only Linux is available. Keep both submodules pinned. Update this section and the evidence table before moving on.
+
+| Task | Build and environment | Evidence | Status |
+| --- | --- | --- | --- |
+| Tutorial | 1517f27 · Linux Python 3.12 and Chromium | 4 adapter tests passed. Browser reached stage 41 at the end of the guided route. | Demonstrated |
+| W01 | 1517f27 · Windows report and Linux cache probe | 8 access denials. Duplicate generation confirmed under forced overlap. | Next |

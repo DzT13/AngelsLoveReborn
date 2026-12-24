@@ -2,6 +2,8 @@
 
 A local single-player test of the English AO1 tutorial. The browser uses [REMAO](https://github.com/frankolivari/REMAO) for rendering, input, pathfinding and WebSocket events. [Angels Online Preservation](https://github.com/DzT13/Angels-Online-Preservation) runs the game session inside the Python process. Both dependencies are pinned Git submodules.
 
+[Launch roadmap and session tracker](ROADMAP.md)
+
 ## Run locally
 
 Use Git, 64-bit Python 3.12, a current desktop browser and a locally extracted English AO1 client. The tested client has 33 data and update packs. Point the server to the **folder containing data1.pak, update.pak and the numbered update packs including update26.pak**. Keep the packs intact. The original game executable can stay closed.
