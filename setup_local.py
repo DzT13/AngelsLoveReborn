@@ -7,6 +7,8 @@ import re
 import shutil
 import sys
 
+from asset_cache import ImageCache
+
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'deps/remao/game/web'
 SOURCE = ROOT / 'deps/preservation'
@@ -69,6 +71,7 @@ def prepare(client):
             sys.exit('This build requires the English AO1 client.')
         (home / 'ready').write_text(str(len(latest)))
     import assets
+    assets._cacheado = ImageCache(assets.CACHE, assets.escribir_cache)
     assets.RAIZ = home
     assets.VERSION_FIJA.clear()
     sys.path[:0] = [str(home / 'server'), str(home / 'proto')]

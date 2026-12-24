@@ -80,3 +80,25 @@ python tests/browser_smoke.py
 ~~~
 
 The browser test creates a temporary character, checks the preview, follows the Swordsman route and waits for assets on all three maps. Restart the server after the test to clear the character.
+
+### W01 Windows cache check
+
+Stop the local game server first. Run this from the repository root in PowerShell with the Python 3.12 environment from setup. The first two commands install the optional browser test tools once.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe tests\verify_w01.py --client "C:\Games\Angels Online"
+~~~
+
+Use the same client folder as for normal play. The check starts its own loopback server, bypasses the browser cache and uses temporary image caches under .runtime. It leaves your normal graphics cache in place. Use a different port with `--port 8096` if needed.
+
+Each of 10 rounds requests images and JSON together for the cursor aliases, object and five sprites from the Windows report. Chromium decodes the PNGs and compares their dimensions with the metadata. The first pass fills an empty cache. The second must reuse those files without rewriting them. A separate empty cache is used for one full tutorial run.
+
+A passing run prints **Pair 10/10 passed (cold and warm)** and **W01 asset replay and tutorial passed.** Record the OS, Python version, commit and result in the [tracker](ROADMAP.md). On failure, include the affected asset and error code after removing personal paths.
+
+To run just the synthetic concurrency and permission tests without the game installation or Playwright, use the following in the virtual environment.
+
+~~~sh
+python -m unittest discover -s tests -p test_asset_cache.py -v
+~~~

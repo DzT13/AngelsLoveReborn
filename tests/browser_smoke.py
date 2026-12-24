@@ -13,6 +13,7 @@ with sync_playwright() as playwright:
     page.set_default_timeout(90000)
     errors = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
+    page.on('requestfailed', lambda r: errors.append((r.failure, r.url)))
     page.on('response', lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.goto(f'http://127.0.0.1:{args.port}/')
@@ -42,6 +43,8 @@ with sync_playwright() as playwright:
               const { CARGA } = await import('/js/graphics.js');
               return CARGA.pend === 0 && performance.now() - CARGA.ultimo > 700;
             }""")
+            failures = page.evaluate("async () => (await import('/js/graphics.js')).CARGA.fallos")
+            assert failures == 0, f'{failures} failed graphics on stage {stage}'
             print(page.inner_text('#location'), page.inner_text('#vitals'), flush=True)
         if phase == 'done':
             break
