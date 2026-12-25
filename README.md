@@ -2,7 +2,7 @@
 
 A local prototype of the English AO1 tutorial with private tutorial maps and a shared Angel Lyceum. The browser uses [REMAO](https://github.com/frankolivari/REMAO) for rendering, input, pathfinding and WebSocket events. [Angels Online Preservation](https://github.com/DzT13/Angels-Online-Preservation) runs all player sessions in one Python process. Both dependencies are pinned Git submodules.
 
-[Launch roadmap and session tracker](ROADMAP.md) · [W02 local content demo](W02.md)
+[Launch roadmap and session tracker](ROADMAP.md) · [W02 local content demo](W02.md) · [UI01 interface explorer](UI01.md)
 
 ## Run locally
 
@@ -106,6 +106,16 @@ A restart during movement returns to the last committed tile. An occupied city t
 - **run.py** serves the three maps and REMAO modules on loopback. It does not start Preservation's standalone TCP, file or patch services. Keep this prototype local and use only trusted client files.
 
 If you change the dependency pins, stop the process and move the generated `.runtime/ao-*` build folder aside to rebuild the private copy. Preserve `player-data`, any custom database and your legacy files. Keep your client folder outside the build directory.
+
+## Inspect the original interface (UI01)
+
+The separate [interface explorer](UI01.md) reads your local English packs. It runs without a game session, invite or save database. From PowerShell after setup, run the following.
+
+~~~powershell
+.\.venv\Scripts\python.exe ui_preview.py --client "$env:USERPROFILE\Downloads\Angels Online"
+~~~
+
+Open [http://127.0.0.1:8096/](http://127.0.0.1:8096/). Try **Character shape** at 100% and 150%, inspect button states and open **Source packs** for patch history. The preview shows static layouts with approximate fonts and borders. The playable client still uses the P02 screens. See [the inventory and browser test](UI01.md#repeat-the-browser-check) for verification.
 
 ## Verification
 

@@ -4,7 +4,7 @@
 
 **Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) demonstrated the local tutorial with one player. M01 supports independent browser profiles on one loopback server.
 
-**Next task** — UI01 · Inventory original interface resources and verify a local browser preview. P02 passed on Linux with four authenticated players.
+**Next task** — UI02 · Connect login, server selection and owned characters to authenticated sessions. [UI01](UI01.md) passed at 100% and 150% on Linux.
 
 ## How we track work
 
@@ -19,9 +19,10 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | Character lifetime | Invited accounts recover their characters in another browser profile. The default SQLite file lives under `player-data`. Four professions recovered their progression after process loss. | Open dialogue can restart at the lesson boundary. No password reset. Durable item transaction receipts are pending P03. |
 | Shared Angel Lyceum | Two independent Chromium profiles completed private tutorials, saw each other and reconnected mid-walk. Both observed one winner for a contested tile. | Tests ran on Linux. Windows multiplayer verification is pending. |
 | Movement | The server reserves a complete route, times travel at six tiles per second and checks interaction range on arrival. A stalled socket writer did not delay its peer's arrival. | Reserving an entire route can block paths that would cross at different times. An unfinished walk returns to its last committed tile after restart. |
+| Original interface | The read-only viewer indexed 6,496 definitions from 33 English client packs. All 12 examples loaded at both scales. | 157 unresolved first-frame paths. Native text metrics, dialog framing, runtime behavior and Windows verification remain open. |
 | Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. See the M02 ordering check below. Investigate Shadowblade equipment before enabling that class. |
 
-[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Private sessions](tests/verify_m01.py) · [Shared Lyceum](tests/verify_m02.py) · [Tile race](tests/verify_m03.py) · [Restart](tests/verify_m04.py) · [Independent grid](tests/verify_yard.py) · [Account ownership](tests/verify_p01.py) · [Migration](tests/test_migration.py) · [Progression recovery](tests/verify_p02.py)
+[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Private sessions](tests/verify_m01.py) · [Shared Lyceum](tests/verify_m02.py) · [Tile race](tests/verify_m03.py) · [Restart](tests/verify_m04.py) · [Independent grid](tests/verify_yard.py) · [Account ownership](tests/verify_p01.py) · [Migration](tests/test_migration.py) · [Progression recovery](tests/verify_p02.py) · [Interface preview](tests/verify_ui01.py)
 
 ## Decisions for the first private pilot
 
@@ -38,7 +39,7 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | 1 · Demonstrated | Reliable local client and content feasibility | Windows cache checks and the separate-machine fixture passed. Verifier teardown needs a Windows retest. AO distribution remains gated. |
 | 2 · Demonstrated | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
 | 3 · Demonstrated | Accounts and character saves | P01–P02 pass. An invited player signs in and recovers the correct character. |
-| 4 · Next | Original AO interface foundations | UI01–UI05 pass. Local client resources support the route from sign-in to equipped character. |
+| 4 · Active | Original AO interface foundations | UI01–UI05 pass. Local client resources support the route from sign-in to equipped character. |
 | 5 | Reliable item transactions | P03 passes. A crash or retry cannot duplicate rewards or charges. |
 | 6 | Original AO interaction windows | UI06–UI09 pass. Dialogue, skills, social windows and settings work against supported server features. |
 | 7 | First complete play session | G01–G03 pass. Friends finish training, leave the city, complete an encounter and return with a saved reward. |
@@ -76,8 +77,8 @@ Keep this file with the code. At the start of a session, read the handoff and se
 
 Use the player's locally supplied client files. Keep extracted art and proprietary data out of Git. Document missing assets and behavior implemented by the original executable. Compare supported windows against local references at normal and scaled resolutions. Keep authoritative decisions in Preservation.
 
-- [ ] **UI01 · Next.** Inventory the original interface resources, layouts, fonts, text, anchors and button states. Record their source packs and patch order. Demonstrate a browser preview from a local install and document gaps.
-- [ ] **UI02.** Connect login, server selection and character selection to authenticated sessions. Only owned slots may appear. Test errors, logout and reconnection.
+- [x] **UI01 · Passed.** Inventory the original interface resources, layouts, fonts, text, anchors and button states. Record their source packs and patch order. Demonstrate a browser preview from a local install and document gaps.
+- [ ] **UI02 · Next.** Connect login, server selection and character selection to authenticated sessions. Only owned slots may appear. Test errors, logout and reconnection.
 - [ ] **UI03.** Build character creation with local appearance previews, naming, validation and confirmation. Compare preview, spawned character and restored appearance.
 - [ ] **UI04.** Build the main HUD with HP, MP, EXP and minimap. Check live values, map changes and reconnects against server state.
 - [ ] **UI05.** Build inventory, equipment and character statistics. Verify slot selection, tooltips, equip and unequip, stat refresh and rejected changes. Keep irreversible transfers gated on P03.
@@ -118,7 +119,9 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 
 ## Session handoff
 
-**Start UI01 only.** Inventory the interface files in a local client, their patch order, button states, fonts and text. Identify layouts and anchors stored in data and record what still depends on the native executable. Verify a local preview at two scales. Keep private resources and extracted assets out of Git. Preserve loopback, both pinned dependencies, the independent fixtures and P02 save compatibility.
+**Start UI02 only.** Connect login, server selection and character selection to the existing P01 sessions. Show only the signed-in account's slot, including its empty state. Test incorrect credentials, account isolation, logout and reconnection with two browser profiles. Keep loopback, both dependency pins, the independent fixtures and P02 save compatibility. Keep private resources out of Git.
+
+**UI01 handoff.** See the [resource inventory and gaps](UI01.md) and [local viewer](ui_preview.py). Inspect windows 2529, 2530, 2565 and 2548 in wnd02. The preview is read-only. Populate account, world and character data from the local server. Keep credentials in the existing authentication flow. Preserve the separate inspector and repeat [both scale checks](tests/verify_ui01.py). Windows and native visual comparison remain open.
 
 **P02 handoff.** [Database migration](save_migration.py) upgrades the old default from `.runtime/m04.sqlite3` to `player-data/angels.sqlite3` with a pre-upgrade backup. An explicit path upgrades in place. Keep all save files and backups private. [Schema version 1](progression.py) carries native skills, quest state, combat progress, stats, item instance bytes, quantities and upgrades. Old saves receive missing IDs and defaults once. Preserve the complete checkpoint and the single-owner session model when connecting UI. See [upgrade and rollback instructions](README.md#upgrading-existing-saves-p02).
 
@@ -157,3 +160,4 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 | P02 migration | [4e04594](https://github.com/DzT13/AngelsLoveReborn/commit/4e0459412bd87daac8bd8f826c8ae02c1a53ca74) · Linux, Python 3.12.14, SQLite 3.53.1 | 49 tests passed. Verified default and custom paths, WAL snapshots, backups, existing accounts, cookies, pending invite, M04 claim, malformed-row rollback and refusal of foreign databases. Four graduates saved using the P01 build were migrated and admitted to a shared Lyceum. | Passed on Linux. Windows migration pending. |
 | P02 progression | [4e04594](https://github.com/DzT13/AngelsLoveReborn/commit/4e0459412bd87daac8bd8f826c8ae02c1a53ca74) · Linux, Python 3.12.14, HTTP and WebSocket clients | Four independent accounts, one per profession, recovered at the equipment lesson, with the document and 2 gold, with one Slarm kill and 10 gold, then in Lyceum with two kills and 18 gold. All 16 checkpoints matched after hard restarts. Equipment identities survived slot changes. Final level 12, 16,000 XP each on four distinct tiles. | Passed on Linux. Windows recovery pending. |
 | P02 browser regression | [4e04594](https://github.com/DzT13/AngelsLoveReborn/commit/4e0459412bd87daac8bd8f826c8ae02c1a53ca74) · Linux, Chromium 156 | Both profiles rolled back a forced write failure, checked occupancy and recovered their own Lyceum characters, positions and gold. Cold startup took 35.440 s with other tests running. Both rejoined in 2.820 s after HTTP readiness. | Passed on Linux |
+| UI01 | [a5280c9](https://github.com/DzT13/AngelsLoveReborn/commit/a5280c97063d8859de8f7a5ef37ce4e7f2af31fc) · Linux, Python 3.12.14, Chromium 156 | 53 tests passed. All 1,654 matched first frames decoded, 176 with nonzero anchors. The [browser verifier](tests/verify_ui01.py) loaded 12 layouts at 100% and 150%. Character shape measured 494 × 298 and 741 × 447. State pixels, bounds and nested clicks passed. [Documented gaps](UI01.md#coordinates-and-runtime-gaps) include 157 unresolved paths. | Passed on Linux. Windows preview pending. |
