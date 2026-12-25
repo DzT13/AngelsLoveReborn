@@ -13,7 +13,7 @@ from aiohttp import WSMsgType, web
 
 from accounts import Accounts, Denied, SESSION_SECONDS
 from player_sessions import PlayerRegistry
-from saves import Store
+from save_migration import open_game_store
 from setup_local import prepare, ROOT, WEB, STAGES, MAP_META
 
 
@@ -134,9 +134,9 @@ INPUTS = {
 }
 
 
-def application(port, database):
+def application(port, database=None):
     from bridge import World, InvalidAction
-    store = Store(database)
+    store = open_game_store(ROOT, database)
     accounts = Accounts(store)
     world = World(store=store)
     registry = PlayerRegistry(world.new_game, store=store)
@@ -302,18 +302,16 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--client', type=Path, default=ROOT / 'AO-Client')
     parser.add_argument('--port', type=int, default=8095)
-    parser.add_argument('--database', type=Path, default=ROOT / '.runtime' / 'm04.sqlite3',
-                        help='Local prototype checkpoint file')
+    parser.add_argument('--database', type=Path, default=None,
+                        help='Save database (default player-data/angels.sqlite3)')
     parser.add_argument('--invite', action='store_true', help='Print one single-use 24-hour invitation and exit')
     args = parser.parse_args()
-    database = args.database.expanduser().resolve()
-    database.parent.mkdir(parents=True, exist_ok=True)
     if args.invite:
-        store = Store(database)
+        store = open_game_store(ROOT, args.database)
         try:
             print(Accounts(store).invite())
         finally:
             store.close()
         raise SystemExit
     prepare(args.client.expanduser().resolve())
-    web.run_app(application(args.port, database), host='127.0.0.1', port=args.port, access_log=None)
+    web.run_app(application(args.port, args.database), host='127.0.0.1', port=args.port, access_log=None)

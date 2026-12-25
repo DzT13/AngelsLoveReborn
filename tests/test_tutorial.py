@@ -421,6 +421,38 @@ class Tutorial(unittest.TestCase):
         self.play(game, dict(t='reset'))
         self.assertIsNone(store.load(game.key))
 
+    def test_progression_round_trip_with_native_keys_and_identical_items(self):
+        from saves import Store
+        store = Store(':memory:')
+        self.addCleanup(store.close)
+        self.world.store = store
+        game = self.game
+        game.key = 'native'
+        self.play(game, self.form)
+        p = game.p
+        p.banco_habilidades = {17: [4, 122]}
+        p.hechizos_aprendidos = {301, 303}
+        p.quests = [(81, 2)]
+        p.quest_kills = {(81, 2): 3, '81_2': 3}
+        p.permisos = ['51:1']
+        p.checkpoint_stage, p.checkpoint_x, p.checkpoint_y = 51, 15, 21
+        p.mejoras = {2: {'veces': 1, 'gemas': [21]}}
+        p.inventario.update({20: 28, 21: 28})
+        p.cantidades[20] = 2
+        p.hp, p.mp, game.s.sp = 111, 77, 9
+        game.checkpoint()
+        ids = dict(game.s.instancias)
+        self.assertNotEqual(ids[20], ids[21])
+        game.discard()
+        game.restore(store.load(game.key))
+        for field in ('banco_habilidades', 'hechizos_aprendidos', 'quests', 'quest_kills',
+                      'permisos', 'checkpoint_stage', 'checkpoint_x', 'checkpoint_y',
+                      'mejoras', 'inventario', 'cantidades', 'hp', 'mp'):
+            self.assertEqual(getattr(game.p, field), getattr(p, field), field)
+        self.assertEqual(game.s.sp, 9)
+        self.assertEqual(game.s.instancias, ids)
+        self.assertIs(game.s.instancias, game.p._instancias)
+
     def test_no_early_save_and_commit_failure(self):
         from saves import Store
         store = Store(':memory:')

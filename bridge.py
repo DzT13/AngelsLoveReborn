@@ -10,12 +10,14 @@ import struct
 import sqlite3
 
 from saves import Checkpoint
+import progression
 
 import app
 import assets
 from codec import Msg
 import dialogos
 import login
+import inventario
 import personajes
 import presencia
 from session import Session
@@ -111,13 +113,10 @@ class Game:
         if not self.world.store:
             return
         p, s = self.p, self.s
-        fields = ('char_id', 'entity_id', 'nombre', 'stage', 'hp', 'hp_max', 'mp', 'mp_max',
-                  'tutorial', 'class_id', 'nivel', 'exp', 'habilidades', 'barra', 'apariencia')
-        data = dict(character={k: getattr(p, k) for k in fields},
-                    style=self.style, job=self.job, phase=self.phase, gold=s.oro, sp=s.sp,
-                    bag=list(s.inventario.items()), amounts=list(s.cantidades.items()),
-                    kills=s.slarm_kills, monsters=[(i, m.hp) for i, m in s.monstruos.items()
-                                                  if p.stage == 57 and m.npc_type == 224])
+        # Use Preservation's live slot map. Equipping an item moves its
+        # instance bytes, even when two copies have the same template ID.
+        instances = inventario.sincronizar_instancias(p)
+        data = progression.pack(p, s, self.style, self.job, self.phase, instances)
         point = Checkpoint(self.player_id, self.room_id, *(tile or (p.tile_x, p.tile_y)), data)
         self.world.store.save(self.key, point)
         self.saved = deepcopy(point)
@@ -129,9 +128,9 @@ class Game:
         self.player_id, self.room_id = point.player, point.room
         data = deepcopy(point.data)
         self.style = tuple(data['style'])
-        p = login.Personaje(**data['character'], tile_x=point.x, tile_y=point.y,
-                            inventario=dict(data['bag']), cantidades=dict(data['amounts']),
-                            oro=data['gold'], sp=data['sp'])
+        character, instances = progression.unpack(data)
+        p = login.Personaje(**character, tile_x=point.x, tile_y=point.y)
+        inventario.instancias_del_personaje(p, instances)
         self.room_stage = p.stage
         self.attach(p)
         self.phase, self.job = data['phase'], data['job']
@@ -248,7 +247,7 @@ class Game:
         s.personaje, s.rol, s.entity_id = p, 'mundo', p.entity_id
         s.inventario, s.cantidades = p.inventario, p.cantidades
         s.sp, s.oro, s.slarm_kills = 0, p.oro, 0
-        s.monstruos, s.instancias, s.usuario = {}, {}, None
+        s.monstruos, s.instancias, s.usuario = {}, inventario.instancias_del_personaje(p), None
         # A late native callback must only ever target this character's queue.
         self.out = packets = []
         s.enviar = s.enviar_inmediato = lambda *batch: packets.extend(batch)
