@@ -6,9 +6,12 @@ import json
 import logging
 from pathlib import Path
 import re
+import sqlite3
+import time
 
 from aiohttp import WSMsgType, web
 
+from accounts import Accounts, Denied, SESSION_SECONDS
 from player_sessions import PlayerRegistry
 from saves import Store
 from setup_local import prepare, ROOT, WEB, STAGES, MAP_META
@@ -97,7 +100,7 @@ async def api(request):
 
 async def frontend(request):
     path = request.path.lstrip('/') or 'index.html'
-    if path in ('index.html', 'client.js', 'session.js', 'style.css'):
+    if path in ('index.html', 'client.js', 'auth.js', 'session.js', 'style.css'):
         file = ROOT / 'web' / path
     elif re.fullmatch(r'(js|vendor)/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_.-]+\.m?js', path):
         file = WEB / path
@@ -120,14 +123,26 @@ async def frontend(request):
     return response
 
 
-def application(port, database=None):
+# The authenticated connection selects the only playable slot. Target IDs
+# refer to local NPCs/monsters, never to a player to act as.
+APPEARANCE = {'body', 'hair', 'color', 'skin'}
+INPUTS = {
+    'preview': APPEARANCE, 'create': APPEARANCE | {'name'},
+    'ready': {'scene_id', 'stage', 'revision'}, 'reset': {'scene_id'},
+    'mover': {'scene_id', 'seq', 'ruta'}, 'action': {'scene_id', 'version', 'choice', 'id'},
+    'hablar': {'scene_id', 'id'}, 'atacar': {'scene_id', 'id'},
+}
+
+
+def application(port, database):
     from bridge import World, InvalidAction
-    store = Store(database) if database else None
+    store = Store(database)
+    accounts = Accounts(store)
     world = World(store=store)
     registry = PlayerRegistry(world.new_game, store=store)
-    if store:
-        registry.connections = world.ids
-    cookie_name = f'alr_player_{port}'
+    registry.connections = world.ids
+    cookie_name = f'alr_session_{port}'
+    legacy_name = f'alr_player_{port}'
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
     @web.middleware
@@ -136,20 +151,73 @@ def application(port, database=None):
             raise web.HTTPForbidden()
         return await handler(request)
 
+    def reply(status=200, **payload):
+        return web.json_response(payload, status=status, headers={'Cache-Control': 'no-store'})
+
+    async def status(request):
+        if request.query:
+            raise web.HTTPBadRequest()
+        current = accounts.session(request.cookies.get(cookie_name))
+        return reply(username=current.username if current else None,
+                     legacy=accounts.has_legacy(request.cookies.get(legacy_name)))
+
+    async def account(request):
+        if not request.headers.get('Origin') or request.content_type != 'application/json':
+            raise web.HTTPForbidden()
+        action = request.match_info['action']
+        try:
+            data = json.loads((await request.read()).decode('utf8'))
+            # Reject isolated surrogates before passing text to Argon2 or SQLite.
+            json.dumps(data, ensure_ascii=False).encode('utf8')
+        except (ValueError, RecursionError):
+            raise web.HTTPBadRequest() from None
+        if not isinstance(data, dict) or request.query:
+            raise web.HTTPBadRequest()
+        token = request.cookies.get(cookie_name)
+        current = accounts.session(token)
+        try:
+            if action == 'logout':
+                if data:
+                    raise web.HTTPBadRequest()
+                if current:
+                    accounts.logout(token)
+                    registry.revoke(current.owner)
+                response = reply()
+                response.del_cookie(cookie_name, path='/ws')
+                return response
+            if current:
+                return reply(409, error='Sign out before switching accounts.')
+            token = await accounts.authenticate(action, data, request.remote, request.cookies.get(legacy_name))
+            user = accounts.session(token)
+            registry.revoke(user.owner)
+        except Denied as error:
+            return reply(error.status, error=str(error))
+        except sqlite3.Error:
+            return reply(503, error='Account storage unavailable. Please try again.')
+        response = reply(username=user.username)
+        response.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict',
+                            max_age=SESSION_SECONDS)
+        if data.get('import_save'):
+            response.del_cookie(legacy_name, path='/ws')
+        return response
+
     async def socket(request):
         if not request.headers.get('Origin'):
             raise web.HTTPForbidden()
         ws = web.WebSocketResponse(max_msg_size=4096, heartbeat=30)
         if not ws.can_prepare(request).ok:
             raise web.HTTPBadRequest()
-        claim = registry.claim(request.cookies.get(cookie_name), ws)
+        current = accounts.session(request.cookies.get(cookie_name))
+        if not current:
+            raise web.HTTPUnauthorized()
+        claim = registry.claim(current.owner, ws)
         if claim is None:
             await ws.prepare(request)
             await ws.send_json([dict(t='busy')])
             await ws.close()
             return ws
 
-        token, player, connection = claim
+        owner, player, connection = claim
         # One FIFO per connection orders replies with peer events. No world
         # mutation awaits network I/O, even when another browser stops reading.
         pending = asyncio.Queue(maxsize=128)
@@ -176,9 +244,9 @@ def application(port, database=None):
             except ConnectionError:
                 await ws.close()
 
+        expiry = asyncio.get_running_loop().call_later(
+            current.expires - time.time(), registry.revoke, owner, connection)
         try:
-            ws.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict',
-                          max_age=30 * 86400 if store else None)
             await ws.prepare(request)
             if player.current is not connection:
                 return ws
@@ -190,10 +258,15 @@ def application(port, database=None):
             async for msg in ws:
                 if closing or player.current is not connection or msg.type != WSMsgType.TEXT:
                     break
+                if time.time() >= current.expires:
+                    break
                 try:
                     m = msg.json()
                     if not isinstance(m, dict):
                         continue
+                    kind = m.get('t')
+                    if not isinstance(kind, str) or kind not in INPUTS or m.keys() - {'t'} - INPUTS[kind]:
+                        raise InvalidAction('Unsupported action or fields.')
                     events = game.handle(m)
                 except (InvalidAction, json.JSONDecodeError) as err:
                     events = [dict(t='notice', text=str(err))]
@@ -203,19 +276,22 @@ def application(port, database=None):
                 if events:
                     send(events)
         finally:
-            registry.release(token, connection)
+            expiry.cancel()
+            registry.release(owner, connection)
             if writer is not None:
                 writer.cancel()
                 with suppress(asyncio.CancelledError):
                     await writer
         return ws
 
-    app = web.Application(middlewares=[local])
+    async def cleanup(app):
+        store.close()
+
+    app = web.Application(middlewares=[local], client_max_size=4096)
     app.on_shutdown.append(registry.shutdown)
-    if store:
-        async def cleanup(app):
-            store.close()
-        app.on_cleanup.append(cleanup)
+    app.on_cleanup.append(cleanup)
+    app.router.add_get('/ws/account/status', status)
+    app.router.add_post('/ws/account/{action:register|login|logout}', account)
     app.router.add_get('/ws', socket)
     app.router.add_get('/api/{path:.*}', api)
     app.router.add_get('/{path:.*}', frontend)
@@ -228,8 +304,16 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8095)
     parser.add_argument('--database', type=Path, default=ROOT / '.runtime' / 'm04.sqlite3',
                         help='Local prototype checkpoint file')
+    parser.add_argument('--invite', action='store_true', help='Print one single-use 24-hour invitation and exit')
     args = parser.parse_args()
-    prepare(args.client.expanduser().resolve())
     database = args.database.expanduser().resolve()
     database.parent.mkdir(parents=True, exist_ok=True)
+    if args.invite:
+        store = Store(database)
+        try:
+            print(Accounts(store).invite())
+        finally:
+            store.close()
+        raise SystemExit
+    prepare(args.client.expanduser().resolve())
     web.run_app(application(args.port, database), host='127.0.0.1', port=args.port, access_log=None)

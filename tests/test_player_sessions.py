@@ -7,7 +7,7 @@ from player_sessions import PlayerRegistry
 
 
 def socket():
-    return SimpleNamespace(closed=False, close=AsyncMock())
+    return SimpleNamespace(prepared=True, closed=False, close=AsyncMock())
 
 
 class Ownership(unittest.IsolatedAsyncioTestCase):
@@ -15,15 +15,13 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         self.registry = PlayerRegistry(Mock)
         self.addAsyncCleanup(self.registry.shutdown, None)
 
-    async def test_unrecognized_cookie_never_selects_a_player(self):
-        first, a, _ = self.registry.claim('chosen', socket())
-        second, b, _ = self.registry.claim('chosen', socket())
-        self.assertNotIn('chosen', (first, second))
-        self.assertNotEqual(first, second)
-        self.assertIsNot(a.game, b.game)
+    async def test_owner_required(self):
+        with self.assertRaises(ValueError):
+            self.registry.claim(None, socket())
+        self.assertFalse(self.registry.players)
 
     async def test_duplicate_and_late_close(self):
-        token, owner, old = self.registry.claim(None, socket())
+        token, owner, old = self.registry.claim('first', socket())
         self.assertIsNone(self.registry.claim(token, socket()))
         old.socket.closed = True
         _, resumed, current = self.registry.claim(token, socket())
@@ -33,8 +31,18 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(old.id, current.id)
         self.assertIsNone(owner.expiry)
 
-    async def test_reconnect_cancels_expiry_and_expired_cookie_starts_fresh(self):
-        token, first, old = self.registry.claim(None, socket())
+    async def test_expiry_callback_cannot_revoke_a_replacement(self):
+        key, player, old = self.registry.claim('first', socket())
+        self.registry.revoke(key)
+        self.assertIsNone(player.current)
+        player.game.disconnect.assert_called_once()
+        _, _, current = self.registry.claim(key, socket())
+        self.registry.revoke(key, old)
+        self.assertIs(player.current, current)
+        current.socket.close.assert_not_called()
+
+    async def test_reconnect_cancels_expiry_and_expired_game_is_reloaded(self):
+        token, first, old = self.registry.claim('first', socket())
         self.registry.release(token, old)
         timer = first.expiry
         _, resumed, current = self.registry.claim(token, socket())
@@ -47,12 +55,12 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         self.registry._expire(token, resumed)
         first.game.discard.assert_called_once()
         new_token, fresh, _ = self.registry.claim(token, socket())
-        self.assertNotEqual(token, new_token)
+        self.assertEqual(token, new_token)
         self.assertIsNot(fresh.game, first.game)
 
     async def test_shutdown_cancels_timers_and_closes_active_sockets(self):
-        token, first, old = self.registry.claim(None, socket())
-        _, active, second = self.registry.claim(None, socket())
+        token, first, old = self.registry.claim('first', socket())
+        _, active, second = self.registry.claim('second', socket())
         self.registry.release(token, old)
         await self.registry.shutdown(None)
         self.assertTrue(first.expiry.cancelled())

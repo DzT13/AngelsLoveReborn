@@ -1,6 +1,7 @@
 """Exercise timed movement and a contested Lyceum tile on an empty server."""
 import argparse
 import shutil
+from account_helper import test_server
 import time
 
 from playwright.sync_api import sync_playwright
@@ -76,9 +77,10 @@ def race(a, b, ids):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8095)
+    parser.add_argument('--client', help='Start an isolated temporary server with this client')
     args = parser.parse_args()
-    with sync_playwright() as playwright:
+    with test_server(args) as (url, db), sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=shutil.which('chromium'))
-        run_pair(browser, f'http://127.0.0.1:{args.port}/', lambda a, b: check_city(a, b, race))
+        run_pair(browser, url, db, lambda a, b: check_city(a, b, race))
         browser.close()
     print('M03 browser verification passed.')

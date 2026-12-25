@@ -1,11 +1,13 @@
 """Run against a fresh local instance. Uses optional Playwright and a local Chromium."""
 import argparse
 import shutil
+from account_helper import register
 
 from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--port', type=int, default=8095)
+parser.add_argument('--database', help='Disposable test server database for automatic invitations')
 args = parser.parse_args()
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=shutil.which('chromium'))
@@ -17,6 +19,7 @@ with sync_playwright() as playwright:
     page.on('response', lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.goto(f'http://127.0.0.1:{args.port}/')
+    register(page, args.database)
     page.wait_for_function("!document.querySelector('#enter').disabled || !document.querySelector('#game').hidden")
     assert page.locator('#start').is_visible(), 'Use an empty test session.'
     page.fill('#name', 'Celeste')

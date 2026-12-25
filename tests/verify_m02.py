@@ -1,6 +1,7 @@
 """Run two Chromium players against a fresh local server with an empty Lyceum."""
 import argparse
 import shutil
+from account_helper import test_server
 
 from playwright.sync_api import sync_playwright
 
@@ -86,9 +87,10 @@ def check_city(a, b, race=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8095)
+    parser.add_argument('--client', help='Start an isolated temporary server with this client')
     args = parser.parse_args()
-    with sync_playwright() as playwright:
+    with test_server(args) as (url, db), sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=shutil.which('chromium'))
-        run_pair(browser, f'http://127.0.0.1:{args.port}/', check_city)
+        run_pair(browser, url, db, check_city)
         browser.close()
     print('M02 browser verification passed.')

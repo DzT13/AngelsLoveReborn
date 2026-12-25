@@ -1,6 +1,7 @@
 """Exercise two independent players against one running loopback server."""
 import argparse
 import shutil
+from account_helper import test_server, register
 
 from playwright.sync_api import sync_playwright
 
@@ -50,7 +51,7 @@ def resume(page, before):
     return after
 
 
-def run_pair(browser, url, scenario):
+def run_pair(browser, url, db, scenario):
     errors = []
     first, second = browser.new_context(), browser.new_context()
     a, b = first.new_page(), second.new_page()
@@ -59,6 +60,7 @@ def run_pair(browser, url, scenario):
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('response', lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
         page.goto(url)
+        register(page, db)
     scenario(a, b)
     first.close()
     second.close()
@@ -154,11 +156,11 @@ def check_tutorial(a, b):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8095)
+    parser.add_argument('--client', help='Start an isolated temporary server with this client')
     args = parser.parse_args()
-    with sync_playwright() as playwright:
+    with test_server(args) as (url, db), sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=shutil.which('chromium'))
-        url = f'http://127.0.0.1:{args.port}/'
-        run_pair(browser, url, check_ownership)
-        run_pair(browser, url, check_tutorial)
+        run_pair(browser, url, db, check_ownership)
+        run_pair(browser, url, db, check_tutorial)
         browser.close()
     print('M01 browser verification passed.')

@@ -2,9 +2,6 @@
 import asyncio
 from dataclasses import dataclass
 from itertools import count
-import secrets
-
-from saves import owner_key
 
 
 @dataclass
@@ -28,19 +25,18 @@ class PlayerRegistry:
         self.players = {}
         self.connections = count(1)
 
-    def claim(self, token, socket):
-        """Reserve before the first await. Never adopt an unknown cookie as an ID."""
-        player = self.players.get(token)
+    def claim(self, owner, socket):
+        """Reserve a verified account before the first await."""
+        if not owner:
+            raise ValueError('Missing authenticated owner')
+        player = self.players.get(owner)
         if player is None:
-            saved = self.store.load(owner_key(token)) if self.store and token else None
-            if saved is None:
-                token = secrets.token_urlsafe(32)
             player = Player(self.new_game())
-            if self.store:
-                player.game.key = owner_key(token)
-                if saved:
-                    player.game.restore(saved)
-            self.players[token] = player
+            player.game.key = owner
+            saved = self.store.load(owner) if self.store else None
+            if saved:
+                player.game.restore(saved)
+            self.players[owner] = player
         elif player.current is not None and not player.current.socket.closed:
             return None
         if player.current is not None:
@@ -51,20 +47,29 @@ class PlayerRegistry:
             player.expiry = None
         connection = Connection(next(self.connections), socket)
         player.current = connection
-        return token, player, connection
+        return owner, player, connection
 
-    def release(self, token, connection):
-        player = self.players.get(token)
+    def revoke(self, owner, expected=None):
+        player = self.players.get(owner)
+        if not player or not player.current or (expected and player.current is not expected):
+            return
+        connection = player.current
+        self.release(owner, connection)
+        if connection.socket.prepared:
+            asyncio.create_task(connection.socket.close(code=4001, message=b'Signed out'))
+
+    def release(self, owner, connection):
+        player = self.players.get(owner)
         if player is None or player.current is not connection:
             return
         player.current = None
         player.game.disconnect()
         player.expiry = asyncio.get_running_loop().call_later(
-            self.grace, self._expire, token, player)
+            self.grace, self._expire, owner, player)
 
-    def _expire(self, token, player):
-        if self.players.get(token) is player and player.current is None:
-            del self.players[token]
+    def _expire(self, owner, player):
+        if self.players.get(owner) is player and player.current is None:
+            del self.players[owner]
             player.game.discard()
 
     async def shutdown(self, app):

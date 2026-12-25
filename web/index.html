@@ -12,7 +12,31 @@
 </head>
 <body>
 <canvas id="lienzo"></canvas>
-<main id="start">
+<main id="account">
+  <header><div class="overline">✦ &nbsp; Angel Lyceum &nbsp; ✦</div>
+    <h1>Angels Love Reborn</h1></header>
+  <form id="credentials" hidden>
+    <h2 id="accountTitle">Sign in</h2>
+    <label>Username
+      <input id="username" name="username" required autocomplete="username" maxlength="24"
+        pattern="[A-Za-z][A-Za-z0-9_]{2,23}" title="3–24 letters, digits or underscores, starting with a letter">
+    </label>
+    <label>Password
+      <input id="password" name="password" type="password" required autocomplete="current-password"
+        minlength="12" maxlength="128">
+    </label>
+    <div id="registration" hidden>
+      <div class="hint">Use 12–128 characters and a unique test password.</div>
+      <label>Invitation code<input id="invite" autocomplete="off" spellcheck="false" disabled></label>
+      <label id="legacy" hidden><input id="transfer" type="checkbox"> Bring my existing local character into this account</label>
+    </div>
+    <div id="error" role="alert"></div>
+    <button id="submitAccount">Sign in</button>
+    <button id="switchMode" type="button">Register with an invite</button>
+  </form>
+  <small id="accountHint">Checking your session…</small>
+</main>
+<main id="start" hidden>
   <header><div class="overline">✦ &nbsp; Angel Lyceum &nbsp; ✦</div>
     <h1>Angels Love Reborn</h1></header>
   <form id="creator">
@@ -49,7 +73,8 @@
     <div id="choices"></div>
   </section>
 </div>
-<div id="toast" role="status">Connecting to Preservation…</div>
-<script type="module" src="/client.js"></script>
+<button id="logout" class="panel" hidden>Sign out</button>
+<div id="toast" role="status" hidden>Connecting to Preservation…</div>
+<script type="module" src="/auth.js"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from account_helper import register
 from m04_process import Server
 from verify_m01 import graduate, snapshot, wait_creator
 from verify_m02 import visible, position, wait_position
@@ -41,6 +42,7 @@ def verify(browser, server, db):
         page.set_default_timeout(90000)
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(server.url)
+        register(page, db)
     graduate(*pages)
     ids = [(snapshot(p)['entity'], snapshot(p)['name']) for p in pages]
     for p in pages:

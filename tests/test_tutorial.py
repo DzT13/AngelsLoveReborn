@@ -170,7 +170,7 @@ class Tutorial(unittest.TestCase):
         from player_sessions import PlayerRegistry
 
         registry = PlayerRegistry(self.world.new_game)
-        token, owner, connection = registry.claim(None, SimpleNamespace(closed=False))
+        token, owner, connection = registry.claim('authenticated', SimpleNamespace(closed=False))
         a, b = owner.game, self.game
         self.addCleanup(a.discard)
         received = []
@@ -466,19 +466,35 @@ class WriterIsolation(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
             await send(ws, batch)
 
-        async def join(client, server):
-            ws = await client.ws_connect(server.make_url('/ws'), origin=str(server.make_url('/')).rstrip('/'))
+        async def join(client, server, name):
+            origin = str(server.make_url('/')).rstrip('/')
+            async with client.post(server.make_url('/ws/account/register'), headers={'Origin': origin},
+                                   json=dict(username=name, password='local-test-only',
+                                             invite=accounts.invite())) as response:
+                self.assertEqual(response.status, 200)
+                cookie = response.cookies[f'alr_session_{port}'].value
+            ws = await client.ws_connect(server.make_url('/ws'), origin=origin,
+                                         headers={'Cookie': f'alr_session_{port}={cookie}'})
             scene = (await ws.receive_json())[1]
             await ws.send_json(dict(t='ready', stage=41, revision=scene['revision'], scene_id=scene['scene_id']))
             self.assertEqual((await ws.receive_json())[-1]['t'], 'active')
             return ws, scene['scene_id']
 
+        from accounts import Accounts
+        from saves import Store
+        from tempfile import TemporaryDirectory
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / 'test.sqlite3'
+        store = Store(path)
+        self.addCleanup(store.close)
+        accounts = Accounts(store)
         port = unused_port()
         with patch.object(World, 'new_game', graduate), patch.object(web.WebSocketResponse, 'send_json', stall):
-            async with TestServer(application(port), port=port) as server, ClientSession() as client:
+            async with TestServer(application(port, path), port=port) as server, ClientSession() as client:
                 async with asyncio.timeout(10):
-                    slow, _ = await join(client, server)
-                    fast, scene = await join(client, server)
+                    slow, _ = await join(client, server, 'slow')
+                    fast, scene = await join(client, server, 'fast')
                     self.assertEqual((await slow.receive_json())[0]['t'], 'aparece')
                     try:
                         await fast.send_json(dict(t='mover', seq=1, scene_id=scene, ruta=[[158, 61]]))

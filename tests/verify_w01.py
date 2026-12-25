@@ -71,7 +71,8 @@ async def verify(port, root, callback_errors):
 
     asyncio.get_running_loop().set_exception_handler(record_error)
     import assets
-    runner = web.AppRunner(run.application(port))
+    db = root / 'test.sqlite3'
+    runner = web.AppRunner(run.application(port, db))
     await runner.setup()
     try:
         await web.TCPSite(runner, '127.0.0.1', port).start()
@@ -80,7 +81,7 @@ async def verify(port, root, callback_errors):
         await asyncio.to_thread(asyncio.run, check_images(assets._cacheado, root, port))
         assets._cacheado.directory = root / 'tutorial'
         await asyncio.to_thread(subprocess.run, [
-            sys.executable, '-X', 'utf8', str(ROOT / 'tests/browser_smoke.py'), '--port', str(port)
+            sys.executable, '-X', 'utf8', str(ROOT / 'tests/browser_smoke.py'), '--port', str(port), '--database', str(db)
         ], check=True)
     finally:
         await runner.cleanup()
