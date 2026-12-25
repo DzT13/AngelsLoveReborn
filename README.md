@@ -15,7 +15,7 @@ git clone --recurse-submodules https://github.com/DzT13/AngelsLoveReborn.git
 cd AngelsLoveReborn
 ~~~
 
-If you already cloned the project, run `git submodule update --init --recursive` from its root.
+If you already cloned the project, stop the previous server, run `git pull --ff-only` and `git submodule update --init --recursive` from its root. Read [Upgrading existing saves](#upgrading-existing-saves-p02) before launching. Returning accounts can skip `--invite`.
 
 ### Windows PowerShell
 
@@ -72,13 +72,27 @@ Movement runs at six tiles per second. Wait for the current walk to finish befor
 
 Guide actions can walk you into range automatically. Dialogue, purchases and attacks take effect only once the server checks the target again within one tile. Refreshing during a private approach cancels it. Select the action again to retry.
 
-### Local saves
+### Upgrading existing saves (P02)
 
-The local server uses `.runtime/m04.sqlite3` by default. This prototype file holds accounts, invitations, sessions and checkpoints. Back it up before upgrading. Keep it private. To keep saves outside the rebuildable cache, add the same `--database "C:\Games\ALR\local.sqlite3"` argument to both invite creation and every server launch. A different database starts empty. Use one server per file. Stop the server before moving a database and keep any adjacent `-wal` and `-shm` files with it.
+**Stop the old server before upgrading.** Keep a private copy of the database and any matching `-wal` and `-shm` files. Start the new build with your usual command. Both startup and `--invite` use the same migration rules.
 
-After registration, sign in from any local browser profile connected to the same server. Each account owns one character slot. A random HttpOnly session cookie expires 30 days after sign-in or registration. Clearing cookies requires another sign-in. Disconnected players leave memory after 30 minutes and reload their last checkpoint on return.
+| Previous setup | What the first P02 run does |
+| --- | --- |
+| Default M04 or P01 file at `.runtime/m04.sqlite3` | Takes a SQLite backup including committed WAL pages, upgrades a copy and publishes `player-data/angels.sqlite3`. The old file stays in place. |
+| Explicit `--database "C:\Games\ALR\local.sqlite3"` | Creates a backup beside the specified file, then upgrades it in a transaction at the same path. Keep using that argument for startup and invites. |
+| Fresh install | Creates the default database in `player-data` unless an explicit path is supplied. |
 
-Saves include player, character and room IDs, the last committed tile, appearance, profession, tutorial inventory, health, gold and lesson progress. An interrupted walk resumes at its last committed tile after server restart. A dialogue can start over within its lesson. If another player already occupies your saved tile, admission selects a nearby free tile. Keep client data and submodule pins consistent. Full progression, migrations and transactional reward receipts remain on the roadmap.
+A backup is named `<database>.pre-p02-<random>.sqlite3`. The server prints its path. Keep backups private. Each contains authentication data. After success, verify the same account, character and location. The current default takes precedence on later starts. The old copy receives no further updates. Never run two servers against one file or switch between old and new copies for live play.
+
+If migration fails, stop and preserve both files. A failed row conversion rolls back the custom database or leaves the new default unpublished. For a rollback, use the previous build with a **copy** of the pre-P02 backup at a fresh `--database` path. That snapshot predates all subsequent progress and session revocations. Keep it isolated from live play.
+
+### What recovers
+
+Sign in from any local browser profile connected to the same server. Each invited account owns one character slot. The HttpOnly session cookie expires after 30 days. Clearing it requires another sign-in. Disconnected players leave memory after 30 minutes and reload their last checkpoint on return.
+
+Schema version 1 preserves account ownership, the character and room IDs, map and last committed tile, appearance, profession, skills and action bar, level, XP, HP, MP, SP, gold, equipment, inventory stacks, quest progress and tutorial combat state. Older saves gain an identity per occupied inventory slot. Native item identities then travel with equipment. Fields absent from older saves start at their defaults.
+
+A restart during movement returns to the last committed tile. An occupied city tile can cause admission at a nearby free tile. Open dialogue can restart at the beginning of its lesson. Keep client data and dependency pins consistent. Durable transaction receipts and retry handling are scheduled for P03.
 
 ## How it works
 
@@ -86,13 +100,27 @@ Saves include player, character and room IDs, the last committed tile, appearanc
 - **bridge.py** uses Preservation's character factory, Session, Servidor handlers and spawn packets. It translates a small allowlist of web actions into native calls. The browser receives stage, entity, movement, appearance and guide updates. The adapter controls lesson order, appearance, guided walking and simplified attacks.
 - **movement.py** validates the path against Preservation’s collision grid and tracks travel with a monotonic clock. **bridge.py** reserves city tiles on one event loop. The adapter in **run.py** disables REMAO’s immediate local walking and automatic retries when serving the pinned scene module. Neither submodule is modified.
 - **web/session.js** adds the scene ID to game input and numbers movement requests. Once REMAO loads the floor, collision mask and objects, the browser confirms the map revision. The server admits the current scene and exchanges avatars with active city players.
+- **save_migration.py** checks the SQLite application ID and schema version, creates backups and upgrades old checkpoints. **progression.py** translates character state to JSON and restores native keys, instance bytes and skill data.
 - **accounts.py** uses Argon2id password hashes, single-use invite digests and a replaceable session digest per account. The server assigns a permanent owner key separate from the browser session.
 - **player_sessions.py** grants one active connection per player. A reconnect keeps the character and room and gets a new connection and scene. The browser sends its random HttpOnly session cookie only under `/ws`, including the account endpoints.
 - **run.py** serves the three maps and REMAO modules on loopback. It does not start Preservation's standalone TCP, file or patch services. Keep this prototype local and use only trusted client files.
 
-If you change the dependency pins, stop the process and move the generated `.runtime/ao-*` build folder aside to rebuild the private copy. Preserve `.runtime/m04.sqlite3` and its sidecar files. Keep your client folder outside the build directory.
+If you change the dependency pins, stop the process and move the generated `.runtime/ao-*` build folder aside to rebuild the private copy. Preserve `player-data`, any custom database and your legacy files. Keep your client folder outside the build directory.
 
 ## Verification
+
+### P02 migration and four-profession recovery
+
+Run in PowerShell from the repository root after installing the normal requirements. These tests use disposable SQLite files. They leave your personal saves alone.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_migration.py -v
+.\.venv\Scripts\python.exe tests\verify_p02.py --client "$env:USERPROFILE\Downloads\Angels Online"
+~~~
+
+[Migration tests](tests/test_migration.py) exercise the old default, explicit paths, accounts, sessions, password login, pending invitations, M04 claims, WAL recovery, backup contents and failure rollback. They require no game assets.
+
+[The P02 verifier](tests/verify_p02.py) creates four independent accounts through the normal HTTP endpoints and plays over WebSockets. It terminates and restarts its own server before equipping gear, after purchasing the document, after the first Slarm kill and after graduation. It compares the full checkpoint after each re-entry, including item identities. One player signs in again and three reconnect with their existing cookies. Expect four level 12 characters with 18 gold on different Lyceum tiles and **P02 four-profession restart verification passed.** Allow several minutes for five server startups.
 
 ### P01 accounts and M04 restart tests
 
