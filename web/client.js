@@ -60,7 +60,7 @@ al('preview', m => {
 });
 al('notice', m => {
   $('enter').disabled = false;
-  notice(m.text);
+  notice(m.text, m.persistent);
 });
 al('busy', () => {
   busy = true;

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from itertools import count
 import secrets
 
+from saves import owner_key
+
 
 @dataclass
 class Connection:
@@ -19,7 +21,8 @@ class Player:
 
 
 class PlayerRegistry:
-    def __init__(self, new_game, grace_seconds=1800):
+    def __init__(self, new_game, grace_seconds=1800, store=None):
+        self.store = store
         self.new_game = new_game
         self.grace = grace_seconds
         self.players = {}
@@ -29,8 +32,15 @@ class PlayerRegistry:
         """Reserve before the first await. Never adopt an unknown cookie as an ID."""
         player = self.players.get(token)
         if player is None:
-            token = secrets.token_urlsafe(32)
-            player = self.players[token] = Player(self.new_game())
+            saved = self.store.load(owner_key(token)) if self.store and token else None
+            if saved is None:
+                token = secrets.token_urlsafe(32)
+            player = Player(self.new_game())
+            if self.store:
+                player.game.key = owner_key(token)
+                if saved:
+                    player.game.restore(saved)
+            self.players[token] = player
         elif player.current is not None and not player.current.socket.closed:
             return None
         if player.current is not None:

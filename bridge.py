@@ -1,11 +1,15 @@
 """Translate a small, allowlisted REMAO vocabulary to Preservation session actions."""
 import asyncio
+from copy import deepcopy
 from dataclasses import fields
 import logging
 import time
 from itertools import count
 import re
 import struct
+import sqlite3
+
+from saves import Checkpoint
 
 import app
 import assets
@@ -66,12 +70,13 @@ def layers(style, bag):
 
 class World:
     """One native handler owner. Browser sessions stay out of native shared rooms."""
-    def __init__(self, clock=time.monotonic, schedule=None):
+    def __init__(self, clock=time.monotonic, schedule=None, store=None):
         self.clock = clock
         self.schedule = schedule or self.call_later
         self.reservations = {}
-        self.ids = count(1_000_000)
-        self.city_id = next(self.ids)
+        self.store = store
+        self.ids = store.ids() if store else count(1_000_001)
+        self.city_id = 1_000_000
         self.city = {}  # Active browser players only, keyed by stable player ID.
         self.server = app.Servidor('127.0.0.1', 0)
 
@@ -95,11 +100,56 @@ class Game:
     def __init__(self, world):
         self.world = world
         self.player_id = next(world.ids)
+        self.key = self.saved = None
         self.p = self.s = self.room_id = self.scene_id = None
         self.version = 0
         self.walk = None
         self.send = None
         self.active = False
+
+    def checkpoint(self, tile=None):
+        if not self.world.store:
+            return
+        p, s = self.p, self.s
+        fields = ('char_id', 'entity_id', 'nombre', 'stage', 'hp', 'hp_max', 'mp', 'mp_max',
+                  'tutorial', 'class_id', 'nivel', 'exp', 'habilidades', 'barra', 'apariencia')
+        data = dict(character={k: getattr(p, k) for k in fields},
+                    style=self.style, job=self.job, phase=self.phase, gold=s.oro, sp=s.sp,
+                    bag=list(s.inventario.items()), amounts=list(s.cantidades.items()),
+                    kills=s.slarm_kills, monsters=[(i, m.hp) for i, m in s.monstruos.items()
+                                                  if p.stage == 57 and m.npc_type == 224])
+        point = Checkpoint(self.player_id, self.room_id, *(tile or (p.tile_x, p.tile_y)), data)
+        self.world.store.save(self.key, point)
+        self.saved = deepcopy(point)
+
+    def restore(self, point):
+        # Rebuild a fresh native session from the last completed lesson. Dialogue
+        # scripts, timers, callbacks and browser sockets are never deserialized.
+        self.saved = point
+        self.player_id, self.room_id = point.player, point.room
+        data = deepcopy(point.data)
+        self.style = tuple(data['style'])
+        p = login.Personaje(**data['character'], tile_x=point.x, tile_y=point.y,
+                            inventario=dict(data['bag']), cantidades=dict(data['amounts']),
+                            oro=data['gold'], sp=data['sp'])
+        self.room_stage = p.stage
+        self.attach(p)
+        self.phase, self.job = data['phase'], data['job']
+        self.s.sp, self.s.slarm_kills = data['sp'], data['kills']
+        if p.stage == 57:
+            self.s.monstruos = app._monstruos_de(57)
+            for i, hp in data['monsters']:
+                if i in self.s.monstruos:
+                    self.s.monstruos[i].hp = hp
+
+    def storage_failure(self):
+        return dict(t='notice', text='Save failed. Kept the last saved position. Please retry.')
+
+    def rollback(self):
+        self.discard()
+        if self.saved:
+            self.restore(self.saved)
+        return self.sync() + [self.storage_failure()]
 
     def broadcast(self, event):
         for other in self.world.city.values():
@@ -146,6 +196,13 @@ class Game:
                         break
                 else:
                     return [dict(t='notice', text='No free arrival tile. Refresh to retry.')]
+        try:
+            self.checkpoint()
+        except sqlite3.Error:
+            if p.stage == 41:
+                p.tile_x, p.tile_y = origin
+            return [dict(t='notice', text='Could not save the new scene. Refresh to retry.', persistent=True)]
+        if p.stage == 41:
             own_motion = self.motion()
             events.extend(own_motion)
             for other in self.world.city.values():
@@ -184,6 +241,9 @@ class Game:
         data['stage'] = data.pop('stage_id')
         data['inventario'] = {int(k): v for k, v in data['inventario'].items()}
         p = login.Personaje(**{f.name: data[f.name] for f in fields(login.Personaje) if f.name in data})
+        self.attach(p)
+
+    def attach(self, p):
         s = Session(('browser', self.player_id))
         s.personaje, s.rol, s.entity_id = p, 'mundo', p.entity_id
         s.inventario, s.cantidades = p.inventario, p.cantidades
@@ -237,7 +297,10 @@ class Game:
         self.targets = {}
         entities = {}
         parse = Msg.registry[(8, 's2c', 'privado')].parse
-        for b in login.secuencia(p):
+        # Stage 41 has no Guide Palace template NPCs. Only request map spawns
+        # there, avoiding the unrelated native login and inventory rebuild.
+        packets = login.poblar(41, player_level=p.nivel) if p.stage == 41 else login.secuencia(p)
+        for b in packets:
             if len(b) != 65 or b[:2] != b'\x08\0':
                 continue
             npc = parse(b[2:])
@@ -273,6 +336,8 @@ class Game:
                 choices = {'talk': 'Talk to ' + who}
                 if self.phase == 'welcome':
                     choices['tutor'] = 'Optional interface lesson'
+        elif self.phase == 'done':
+            text, choices = PROMPTS['done'], {}
         else:
             text = PROMPTS[self.phase]
             choices = {
@@ -280,7 +345,6 @@ class Game:
                 'equip': {'equip': 'Equip gloves and shoes'},
                 'shop': {'buy': f'Buy document · {app._precio_compra(1386)} gold'},
                 'fight': {'attack': f'Attack nearest · {s.slarm_kills}/2'},
-                'done': {},
             }[self.phase]
         return dict(t='guide', stage=p.stage, phase=self.phase, version=self.version,
                     name=p.nombre, job=self.job, gold=s.oro, hp=p.hp, maxHp=p.hp_max,
@@ -340,6 +404,16 @@ class Game:
             walk.timer = self.world.schedule(delay, self.arrive, walk)
             return
         self.cancel_walk()
+        try:
+            self.checkpoint(walk.path[-1])
+        except sqlite3.Error:
+            if self.active:
+                correction = self.motion()
+                if self.p.stage == 41:
+                    self.broadcast(correction[0])
+                if self.send:
+                    self.send(correction + [self.storage_failure()])
+            return
         self.p.tile_x, self.p.tile_y = walk.path[-1]
         if not self.active:
             return
@@ -423,6 +497,12 @@ class Game:
         if not self.active:
             return []
         if kind == 'reset':
+            if self.world.store:
+                try:
+                    self.world.store.delete(self.key)
+                except sqlite3.Error:
+                    return [self.storage_failure()]
+            self.saved = None
             self.discard()
             return self.sync()
         if kind == 'mover':
@@ -501,4 +581,10 @@ class Game:
         if p.stage != stage:
             events = self.scene()
         self.version += 1
+        # A map transition commits at ready, after resolving spawn occupancy.
+        if p.stage == stage and not self.mid:
+            try:
+                self.checkpoint()
+            except sqlite3.Error:
+                return self.rollback()
         return events + [self.guide()]

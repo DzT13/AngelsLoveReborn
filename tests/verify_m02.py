@@ -8,8 +8,9 @@ from verify_m01 import graduate, resume, run_pair, snapshot, wait_creator
 
 
 def visible(page, players):
-    page.wait_for_function("""async expected => {
-      const { E } = await import('/js/state.js');
+    page.evaluate("async () => { window.state02 = (await import('/js/state.js')).E; }")
+    page.wait_for_function("""expected => {
+      const E = state02;
       const avatars = [...E.ents.values()].filter(e => e.tipo === 'jugador');
       return document.getElementById('game').dataset.admission === 'active' &&
         E.mapa?.id === 41 && avatars.length === expected.length &&
@@ -28,8 +29,9 @@ def position(page, entity):
 
 
 def wait_position(page, entity, target):
-    page.wait_for_function("""async ([id, x, y]) => {
-      const e = (await import('/js/state.js')).E.ents.get(id);
+    page.evaluate("async () => { window.state02 = (await import('/js/state.js')).E; }")
+    page.wait_for_function("""([id, x, y]) => {
+      const e = state02.ents.get(id);
       return e && !e.ruta.length && e.x === x && e.y === y;
     }""", arg=[entity, *target], timeout=10000)
 

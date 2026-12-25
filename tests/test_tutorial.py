@@ -274,6 +274,7 @@ class Tutorial(unittest.TestCase):
     def city_player(self, name, x):
         game = self.world.new_game()
         self.addCleanup(game.discard)
+        game.key = 'fixture-' + name
         game.create({**self.form, 'name': name})
         game.phase, game.p.stage = 'done', 41
         game.p.tile_x, game.p.tile_y = x, 74
@@ -385,6 +386,58 @@ class Tutorial(unittest.TestCase):
         self.finish(g)
         self.assertEqual(g.mid, 0)
         self.assertEqual(g.phase, 'welcome')
+
+
+    def test_checkpoint_through_tutorial_and_restart(self):
+        from saves import Store
+        store = Store(':memory:')
+        self.addCleanup(store.close)
+        self.world.store = store
+        game = self.game
+        game.key = 'test-checkpoint'
+        self.play(game, self.form)
+        recovered = set()
+        for _ in range(65):
+            if game.phase not in recovered and not game.mid:
+                recovered.add(game.phase)
+                saved = store.load(game.key)
+                before = (game.player_id, game.room_id, game.avatar(), game.job,
+                          game.phase, game.s.oro, game.p.char_id)
+                game.discard()
+                game = self.world.new_game()
+                self.addCleanup(game.discard)
+                game.key = 'test-checkpoint'
+                game.restore(saved)
+                self.ready(game, game.sync()[0])
+                self.assertEqual(before, (game.player_id, game.room_id, game.avatar(), game.job,
+                                          game.phase, game.s.oro, game.p.char_id))
+            if game.phase == 'done':
+                break
+            prompt = game.guide()
+            choice = 'Mage' if game.phase == 'job' else next(iter(prompt['choices']))
+            self.play(game, dict(t='action', version=game.version, choice=choice))
+        self.assertTrue({'exam', 'fight', 'graduate', 'done'} <= recovered)
+        self.assertEqual(game.s.oro, 18)
+        self.play(game, dict(t='reset'))
+        self.assertIsNone(store.load(game.key))
+
+    def test_no_early_save_and_commit_failure(self):
+        from saves import Store
+        store = Store(':memory:')
+        self.addCleanup(store.close)
+        self.world.store = store
+        a, b = self.city_player('Sol', 149), self.city_player('Luna', 155)
+        output = []
+        b.send = output.extend
+        self.request_move(a, 1, (152, 74))
+        self.assertEqual(store.load(a.key).x, 149)
+        store.db.execute("""CREATE TRIGGER veto BEFORE UPDATE ON checkpoints
+                            BEGIN SELECT RAISE(ABORT,'test failure'); END""")
+        self.finish(a)
+        self.assertEqual((a.p.tile_x, store.load(a.key).x), (149, 149))
+        self.assertEqual(output[-1]['x'], 149)
+        self.assertFalse(self.world.reservations)
+        self.assertEqual(self.play(a, dict(t='reset'))[0]['t'], 'creator')
 
 
 class WriterIsolation(unittest.IsolatedAsyncioTestCase):

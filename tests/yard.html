@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Lantern Yard</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#122932; color:#fff4d2; font:16px system-ui; display:grid; min-height:100svh; place-items:center }
+main { width:min(92vw,560px); text-align:center }
+header { display:flex; align-items:center; justify-content:space-between }
+h1 { font:normal clamp(26px,5vw,38px) Georgia; margin:0 }
+#status { border:1px solid #eac27e; border-radius:2em; padding:5px 12px; font-size:14px }
+#board { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin:18px auto; padding:6px; border:2px solid #ae905a; border-radius:12px; background:#213a40 }
+.cell { aspect-ratio:1; background:#d7dfc5; border-radius:5px; display:grid; place-items:center; position:relative }
+.wall { background:repeating-linear-gradient(135deg,#344e56 0 7px,#405c65 7px 9px); border-bottom:4px solid #162e39 }
+.lamp { width:75%; position:absolute }
+.pawn { position:absolute; width:76%; aspect-ratio:1; display:grid; place-items:center; background:#66417a; border:2px solid #fff; border-radius:50%; font-weight:bold; font-size:clamp(14px,4vw,25px) }
+.me { color:#112c35; background:#ffcd65; border:3px solid #112c35; border-radius:23% }
+nav { margin:14px auto; display:grid; grid-template-columns:repeat(3,54px); justify-content:center; gap:6px }
+button { font:24px system-ui; background:#284b56; color:white; border:1px solid #77969c; border-radius:10px; height:48px; cursor:pointer }
+button:first-child { grid-column:2 }
+button:nth-child(2) { grid-column:1 }
+button:focus-visible,button:hover { outline:2px solid #ffcd65 }
+#legend { font-size:15px; min-height:22px }
+small { color:#ccd9d7 }
+</style>
+<main>
+<header><h1>Lantern Yard</h1><span id="status" role="status">Connecting</span></header>
+<div id="board"></div>
+<div id="legend"></div>
+<nav aria-label="Move">
+<button data-dir="N" aria-label="North">↑</button>
+<button data-dir="W" aria-label="West">←</button>
+<button data-dir="S" aria-label="South">↓</button>
+<button data-dir="E" aria-label="East">→</button>
+</nav>
+<small>Use the arrow keys or tap a direction.</small>
+</main>
+<script>
+const board = document.querySelector('#board'), statusBox = document.querySelector('#status');
+const cells = new Map();
+let ws, scene, player, rev, seq, pending, ready, rows;
+const label = id => String.fromCharCode(65 + (Number(id)-1000001)%26);
+function terrain() {
+  board.replaceChildren();
+  cells.clear();
+  rows.forEach((row,y) => [...row].forEach((tile,x) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (tile === '#' ? ' wall' : '');
+    if (x===3 && y===2) cell.innerHTML = '<svg viewBox="0 0 40 48" class="lamp" aria-label="Lantern pillar"><path d="M12 14Q20 -4 28 14M9 14H31L34 35H6ZM6 38H34" fill="#fabb54" stroke="#172831" stroke-width="4"/><path d="M15 17H25L27 31H13Z" fill="#fff8ce"/></svg>';
+    board.append(cell);
+    cells.set(x+','+y, cell);
+  }));
+}
+function receive(m) {
+  if (m.kind==='welcome') {
+    ({player,scene,rows}=m);
+    rev=-1; seq=1; ready=false; pending=null;
+    terrain();
+    ws.send(JSON.stringify({v:1,kind:'ready',scene,contentRev:m.contentRev}));
+    return;
+  }
+  if (m.scene!==scene) return;
+  if (m.kind==='result' && m.seq===seq && pending) {
+    seq++; pending=m.ok && rev<m.rev ? m.rev : null;
+    statusBox.textContent=m.ok?'Online':m.reason==='occupied'?'Occupied':m.reason==='blocked'?'Blocked':'Save failed';
+    return;
+  }
+  if (m.kind!=='snapshot'||m.rev<rev) return;
+  rev=m.rev;
+  if (rev>=pending) pending=null;
+  ready=true;
+  board.querySelectorAll('.pawn').forEach(el=>el.remove());
+  for (const [id,xy] of Object.entries(m.players)) {
+    const pawn=document.createElement('span');
+    pawn.className='pawn'+(id===player?' me':'');
+    pawn.textContent=label(id);
+    pawn.dataset.player=id;
+    cells.get(xy.join(',')).append(pawn);
+  }
+  document.querySelector('#legend').textContent='You are '+label(player)+' (square)  ·  Tile '+m.players[player].join(', ');
+  statusBox.textContent='Online';
+  board.dataset.scene=scene;
+  board.dataset.rev=rev;
+}
+function step(dir) {
+  if (!ready || pending || ws.readyState!==1) return;
+  pending=Infinity;
+  ws.send(JSON.stringify({v:1,kind:'step',scene,seq,dir}));
+}
+function connect() {
+  const current=ws=new WebSocket('ws://'+location.host+'/ws');
+  current.onmessage=e=>{ if (ws===current) receive(JSON.parse(e.data)); };
+  current.onclose=()=>{
+    if (ws!==current) return;
+    ready=false; pending=null;
+    statusBox.textContent='Offline';
+    setTimeout(connect,300);
+  };
+}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>step(b.dataset.dir));
+addEventListener('keydown',e=>{
+  const dir={ArrowUp:'N',ArrowDown:'S',ArrowLeft:'W',ArrowRight:'E'}[e.key];
+  if (dir && !e.repeat) {e.preventDefault();step(dir);}
+});
+connect();
+</script>
+</html>

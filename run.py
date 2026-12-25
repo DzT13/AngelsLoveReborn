@@ -10,6 +10,7 @@ import re
 from aiohttp import WSMsgType, web
 
 from player_sessions import PlayerRegistry
+from saves import Store
 from setup_local import prepare, ROOT, WEB, STAGES, MAP_META
 
 
@@ -119,10 +120,13 @@ async def frontend(request):
     return response
 
 
-def application(port):
+def application(port, database=None):
     from bridge import World, InvalidAction
-    world = World()
-    registry = PlayerRegistry(world.new_game)
+    store = Store(database) if database else None
+    world = World(store=store)
+    registry = PlayerRegistry(world.new_game, store=store)
+    if store:
+        registry.connections = world.ids
     cookie_name = f'alr_player_{port}'
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
@@ -173,7 +177,8 @@ def application(port):
                 await ws.close()
 
         try:
-            ws.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict')
+            ws.set_cookie(cookie_name, token, path='/ws', httponly=True, samesite='Strict',
+                          max_age=30 * 86400 if store else None)
             await ws.prepare(request)
             if player.current is not connection:
                 return ws
@@ -207,6 +212,10 @@ def application(port):
 
     app = web.Application(middlewares=[local])
     app.on_shutdown.append(registry.shutdown)
+    if store:
+        async def cleanup(app):
+            store.close()
+        app.on_cleanup.append(cleanup)
     app.router.add_get('/ws', socket)
     app.router.add_get('/api/{path:.*}', api)
     app.router.add_get('/{path:.*}', frontend)
@@ -217,6 +226,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--client', type=Path, default=ROOT / 'AO-Client')
     parser.add_argument('--port', type=int, default=8095)
+    parser.add_argument('--database', type=Path, default=ROOT / '.runtime' / 'm04.sqlite3',
+                        help='Local prototype checkpoint file')
     args = parser.parse_args()
     prepare(args.client.expanduser().resolve())
-    web.run_app(application(args.port), host='127.0.0.1', port=args.port, access_log=None)
+    database = args.database.expanduser().resolve()
+    database.parent.mkdir(parents=True, exist_ok=True)
+    web.run_app(application(args.port, database), host='127.0.0.1', port=args.port, access_log=None)
