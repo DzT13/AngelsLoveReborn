@@ -46,20 +46,27 @@ Replace the example path with your local folder. Alternatively put that folder a
 
 Combat is a guided basic attack using server stats, monster HP and Preservation's death and quest credit logic. Enemies do not fight back. Only the tutorial's forward dialogue branches and selected NPCs are interactive. City quests and travel beyond the Lyceum are outside this test.
 
-## Test two players in Angel Lyceum (M01–M03)
+## Test two players in Angel Lyceum (M01–M04)
 
 1. Start one server. Open [the local game](http://127.0.0.1:8095) in a normal window and the same URL in a private window or another browser profile. Two normal tabs share a cookie. Two private windows may also share one.
 2. Create characters with different names and professions. Finish both tutorials. Guide Palace and Fighting Palace stay private, including monsters, kills and rewards.
 3. Keep the first player near the Lyceum entrance. When the second finishes loading, look for both names and appearances in each window. The second arrival should stand a few tiles from the first.
 4. Walk a short distance in one window and watch from the other. Refresh the moving player's window. The same city walk should finish on its original schedule. Repeat with the other window.
 5. Stand several tiles apart. Pick the same free spot between the players and click it in both windows. The first valid request reserves the path. Both windows should show one player arriving there and the other staying put. Try walking through the winner to a point beyond them. The server should reject that route.
-6. **Restart** removes only that character. The other player stays in the city. A second tab in the same profile should report that the player is already active.
+6. Leave the two characters on different tiles. Wait for each walk to finish. Keep both windows open, stop Python with Ctrl+C and start it again with the same command. The browsers reconnect automatically after startup. Check both characters, their positions and the view from each window. Try moving again.
+7. **Restart** inside the game deletes that player's saved character after confirmation. The other player stays in the city. A second tab in the same profile should report that the player is already active.
 
 Movement runs at six tiles per second. Wait for the current walk to finish before choosing a new destination. The server reserves the entire city path until arrival, including diagonal corners. Paths that overlap at different times can still conflict. The server also checks walls and the 256-tile travel limit. If the browser still shows an earlier build, use **Ctrl+F5**.
 
 Guide actions can walk you into range automatically. Dialogue, purchases and attacks take effect only once the server checks the target again within one tile. Refreshing during a private approach cancels it. Select the action again to retry.
 
-A temporary browser cookie identifies each player on the same host and port. Keep the private browsing session open to retain its cookie. The server keeps disconnected players in memory for 30 minutes. Losing the cookie prevents access to that character. Stopping Python clears all players. This build has no accounts or persistent saves.
+### Local saves
+
+The local server uses `.runtime/m04.sqlite3` by default. This is a prototype checkpoint database. Keep it private. To keep saves outside the rebuildable cache, add the same `--database "C:\Games\ALR\local.sqlite3"` argument on each launch. Use one server per file. Stop the server before moving a database and keep any adjacent `-wal` and `-shm` files with it.
+
+Return with the **same browser profile, host, port and database**. A random HttpOnly cookie lasts 30 days and renews when you connect. SQLite stores a digest of the cookie. Closing every private window, clearing cookies or losing the cookie prevents recovery. Use two regular browser profiles for longer tests. Idle sessions leave memory after 30 minutes and reload from the file on return. This build has no account recovery.
+
+Saves include player, character and room IDs, the last committed tile, appearance, profession, tutorial inventory, health, gold and lesson progress. An interrupted walk resumes at its last committed tile after server restart. A dialogue can start over within its lesson. If another player already occupies your saved tile, admission selects a nearby free tile. Keep client data and submodule pins consistent. Full progression, migrations and transactional reward receipts remain on the roadmap.
 
 ## How it works
 
@@ -73,6 +80,23 @@ A temporary browser cookie identifies each player on the same host and port. Kee
 If you change the dependency pins, stop the process and move the generated .runtime directory aside to rebuild the private copy. Keep your client folder outside that directory.
 
 ## Verification
+
+### M04 restart test
+
+Run from the repository root. These tests start and stop their own servers on unused loopback ports. They use temporary databases and browser profiles and leave normal saves alone. The first two commands install the optional browser tools once.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe tests\verify_m04.py --client "$env:USERPROFILE\Downloads\Angels Online"
+.\.venv\Scripts\python.exe tests\verify_yard.py
+~~~
+
+[The Lyceum verifier](tests/verify_m04.py) completes both tutorials, forces a failed SQLite write, checks collision, kills its own server process and starts a new one. It checks both recovered players, moves again and deletes one test character. Look for **M04 Lyceum restart verification passed.**
+
+[The independent grid verifier](tests/verify_yard.py) runs the [ALO-RE validation matrix](https://github.com/DzT13/ALO-RE/blob/main/docs/04-validation.md) without AO data. It runs 100 alternating moves, reports render latency, queue depth and recovery time, and prints **T01–T15 passed.** Add `--evidence .runtime/yard-proof` for the two viewport screenshots and timing samples.
+
+### Regression tests
 
 Run the integration suite from the project root with the virtual environment active. Use the same client directory as above.
 
