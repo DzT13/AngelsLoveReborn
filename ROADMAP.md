@@ -4,7 +4,7 @@
 
 **Tutorial baseline** — [1517f27](https://github.com/DzT13/AngelsLoveReborn/commit/1517f2724641492ee9fb33191e39ee33671ee093) demonstrated the local tutorial with one player. M01 supports independent browser profiles on one loopback server.
 
-**Next task** — P01 · Invite-only accounts and authenticated character ownership. Two independent profiles have recovered their saved characters in a shared Lyceum after a server restart.
+**Next task** — P02 · Version and migrate character saves outside the rebuildable cache. P01 passed on Linux. The first five original UI milestones follow P02.
 
 ## How we track work
 
@@ -16,12 +16,12 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | --- | --- | --- |
 | Local tutorial | Four adapter tests passed on Linux. All four professions reached stage 41. The Chromium test completed the Swordsman route through stages 51, 57 and 41. | Attacks are simplified, monsters do not retaliate, and only selected dialogue branches work. |
 | Windows field test | Windows 11, Python 3.12.10. All 10 cold/warm pairs passed and the tutorial reached Angel Lyceum. No cache errors in the supplied log. | An asyncio callback raised an assertion during teardown. Track verifier shutdown separately. |
-| Character lifetime | An opaque cookie resumes a local SQLite checkpoint on the same host, port and database. Restarting Python preserves committed tiles. | No account recovery. Cookie loss or expiry prevents access. The default prototype file lives under `.runtime`. |
+| Character lifetime | An invited account owns one character. Sign-in can restore that slot in another browser profile. A second login ends the earlier session. | No password reset. The prototype database still defaults to `.runtime`. P02 will move and version saves. |
 | Shared Angel Lyceum | Two independent Chromium profiles completed private tutorials, saw each other and reconnected mid-walk. Both observed one winner for a contested tile. | Tests ran on Linux. Windows multiplayer verification is pending. |
 | Movement | The server reserves a complete route, times travel at six tiles per second and checks interaction range on arrival. A stalled socket writer did not delay its peer's arrival. | Reserving an entire route can block paths that would cross at different times. An unfinished walk returns to its last committed tile after restart. |
 | Upstream compatibility | A previous comparison found all 456 stage IDs in both datasets. 451 stage rows matched exactly. Six selected Preservation test files produced 29 passes and two failures after setup. | Validate each playable route. See the M02 ordering check below. Investigate Shadowblade equipment before enabling that class. |
 
-[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Private sessions](tests/verify_m01.py) · [Shared Lyceum](tests/verify_m02.py) · [Tile race](tests/verify_m03.py) · [Restart](tests/verify_m04.py) · [Independent grid](tests/verify_yard.py)
+[Setup and test commands](README.md) · [Adapter tests](tests/test_tutorial.py) · [Browser smoke test](tests/browser_smoke.py) · [Private sessions](tests/verify_m01.py) · [Shared Lyceum](tests/verify_m02.py) · [Tile race](tests/verify_m03.py) · [Restart](tests/verify_m04.py) · [Independent grid](tests/verify_yard.py) · [Account ownership](tests/verify_p01.py)
 
 ## Decisions for the first private pilot
 
@@ -37,10 +37,13 @@ Keep this file with the code. At the start of a session, read the handoff and se
 | 0 · Demonstrated | Local character creation and tutorial | Raphael, equipment, document purchase, two Slarms and Lyceum arrival verified. Preserve this regression test. |
 | 1 · Demonstrated | Reliable local client and content feasibility | Windows cache checks and the separate-machine fixture passed. Verifier teardown needs a Windows retest. AO distribution remains gated. |
 | 2 · Demonstrated | Two players in one world | M01–M04 pass. Two independent browsers agree on movement, occupancy, room membership and recovery. |
-| 3 · Next | Durable progression | P01–P03 pass. A player recovers after a crash without lost or duplicated items. |
-| 4 | Browser and Windows app together | C01–C02 pass. Each client can resume the same account, and two different accounts can play together. |
-| 5 | First complete play session | G01–G03 pass. Friends finish training, leave the city, complete an encounter and return with a saved reward. |
-| 6 | Private launch | L01–L03 pass. Operators can invite, support, update, restore and roll back safely. |
+| 3 · Active | Accounts and character saves | P01–P02 pass. An invited player signs in and recovers the correct character. |
+| 4 | Original AO interface foundations | UI01–UI05 pass. Local client resources support the route from sign-in to equipped character. |
+| 5 | Reliable item transactions | P03 passes. A crash or retry cannot duplicate rewards or charges. |
+| 6 | Original AO interaction windows | UI06–UI09 pass. Dialogue, skills, social windows and settings work against supported server features. |
+| 7 | First complete play session | G01–G03 pass. Friends finish training, leave the city, complete an encounter and return with a saved reward. |
+| 8 | Browser and Windows app together | C01–C02 pass. Both clients use the same accounts and world. |
+| 9 | Private launch | L01–L03 pass. Operators can invite, support, update, restore and roll back safely. |
 
 ### 1 · Fix the Windows issue and test asset delivery
 
@@ -66,22 +69,42 @@ Keep this file with the code. At the start of a session, read the handoff and se
 
 ### 3 · Make a character worth keeping
 
-- [ ] **P01 · Next.** Add invite-only accounts, authenticated sessions and character ownership. Use an established password hashing library, revocable sessions and login throttling. Deny cross-account reads, resets and actions. Define how a second login takes over safely.
-- [ ] **P02.** Version the save schema outside the rebuildable `.runtime` cache. Save appearance, profession, skills, level, HP, currency, equipment, item identities, quest checkpoints and location. Restart mid-tutorial, after buying the document and after graduation. Verify all four professions recover correctly.
+- [x] **P01 · Passed.** Add invite-only accounts, authenticated sessions and character ownership. Use an established password hashing library, revocable sessions and login throttling. Deny cross-account reads, resets and actions. Define how a second login takes over safely.
+- [ ] **P02 · Next.** Version the save schema outside the rebuildable `.runtime` cache. Save appearance, profession, skills, level, HP, currency, equipment, item identities, quest checkpoints and location. Restart mid-tutorial, after buying the document and after graduation. Verify all four professions recover correctly.
+
+### 4 · Original Angels Online UI foundations
+
+Use the player's locally supplied client files. Keep extracted art and proprietary data out of Git. Document missing assets and behavior implemented by the original executable. Compare supported windows against local references at normal and scaled resolutions. Keep authoritative decisions in Preservation.
+
+- [ ] **UI01.** Inventory the original interface resources, layouts, fonts, text, anchors and button states. Record their source packs and patch order. Demonstrate a browser preview from a local install and document gaps.
+- [ ] **UI02.** Connect login, server selection and character selection to authenticated sessions. Only owned slots may appear. Test errors, logout and reconnection.
+- [ ] **UI03.** Build character creation with local appearance previews, naming, validation and confirmation. Compare preview, spawned character and restored appearance.
+- [ ] **UI04.** Build the main HUD with HP, MP, EXP and minimap. Check live values, map changes and reconnects against server state.
+- [ ] **UI05.** Build inventory, equipment and character statistics. Verify slot selection, tooltips, equip and unequip, stat refresh and rejected changes. Keep irreversible transfers gated on P03.
+
+### 5 · Make item operations durable
+
 - [ ] **P03.** Make purchases, drops, rewards and transfers transactional. Give every item instance a stable identity and each accepted operation a durable receipt. Retry after a lost response and after a process crash. Charge once, grant once, and show the resulting balance. Two identical-looking items remain distinct.
 
-### 4 · Ship one experience through two clients
+### 6 · Original Angels Online interaction windows
 
-- [ ] **C01.** Build the Windows shell using the same versioned HTTP and WebSocket contract as the browser. Test installation, content selection, permission prompts, update, uninstall and reconnect on a clean Windows machine without developer tools. Restrict navigation and native access to approved functions.
-- [ ] **C02.** Player A on the browser and player B on Windows see each other, move and transfer maps. Sign A out and resume A on Windows. Verify inventory, location and progression match. An old client receives a clear update prompt before it can change state.
+- [ ] **UI06.** Connect NPC dialogue, quest windows and shops. Verify dialogue branches, quest state, purchase confirmation, rejection and a retried receipt.
+- [ ] **UI07.** Connect skills, hotkeys and action bars. Verify binding persistence, cooldown display and server rejection of unavailable actions.
+- [ ] **UI08.** Connect chat, friends, party and guild windows to supported services. Check membership and permissions with two players. Mark unavailable actions clearly.
+- [ ] **UI09.** Add settings, draggable windows and responsive scaling. Verify saved positions, focus, resizing and layout reset at desktop and compact widths.
 
-### 5 · Build the first repeatable outing
+### 7 · Build the first repeatable outing
 
 - [ ] **G01.** Replace tutorial shortcuts with working inventory, equipment, shop and skill controls. Make instructions match the controls. Test all four jobs, interrupted dialogue and re-entry.
 - [ ] **G02.** Implement one bounded encounter with server-timed attacks, aggro, retaliation, skill costs, death, revival and loot ownership. Resolve simultaneous kills and disconnects without double credit.
 - [ ] **G03.** Connect one approved quest and a nearby hunting map to Lyceum. Two friends form a party, leave, finish the objective, collect one reward each and return. Verify both portal directions, shared credit, saved progress and the next objective.
 
-### 6 · Run a private pilot
+### 8 · Ship one experience through two clients
+
+- [ ] **C01.** Build the Windows shell using the same versioned HTTP and WebSocket contract as the browser. Test installation, content selection, permission prompts, update, uninstall and reconnect on a clean Windows machine without developer tools. Restrict navigation and native access to approved functions.
+- [ ] **C02.** Player A on the browser and player B on Windows see each other, move and transfer maps. Sign A out and resume A on Windows. Verify inventory, location and progression match. An old client receives a clear update prompt before it can change state.
+
+### 9 · Run a private pilot
 
 - [ ] **L01.** Separate development, staging and pilot data. Enable HTTPS/WSS, authenticated access, origin checks, message limits, rate limits, restricted admin roles, redacted logs and moderation actions. Test rejected access and session revocation. Keep native server and database ports private.
 - [ ] **L02.** Create a backup, restore into a clean environment, verify balances and quest state, then rehearse a failed migration and rollback. Document who can stop admissions, recover data and communicate an incident. Agree on acceptable downtime and data loss before invites.
@@ -95,9 +118,13 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 
 ## Session handoff
 
-**Start P01 only.** Add invite-only accounts, authenticated ownership, login throttling and revocable sessions. Define safe takeover and how to handle an existing local checkpoint. Test cross-account reads, actions and resets. Keep loopback, both submodule pins, W02 and the independent grid intact.
+**Start P02 only.** Version the save schema and move the default database outside the rebuildable cache. Back up and migrate the current accounts, sessions, pending invites, owned checkpoints and unclaimed M04 saves. Keep explicit `--database` paths working. Test all four professions across restarts mid-tutorial, after the purchase and in Lyceum, including two independent accounts. Preserve loopback, the pinned dependencies, W02 and the independent grid.
 
-**M04 handoff.** [SQLite checkpoints](saves.py) record the player, character, room and tile before admission or arrival confirmation. A disconnect preserves an accepted city walk on the running server. A hard restart restores the last commit with new scene and connection IDs. The local cookie renews for 30 days. An open dialogue can return to the start of its lesson. Keep durable migrations and complete item and quest state in P02 and transactional reward receipts in P03.
+**P01 handoff.** [Registration and login](accounts.py) share the existing SQLite database. Each 24-hour invitation can create one account. The browser keeps a 30-day HttpOnly session. Signing in elsewhere rotates it and detaches the old connection. A second tab with the same cookie still gets a busy notice. Only a server-assigned account key selects the character. During registration, the original browser can opt into a one-time M04 checkpoint transfer. Keep the same host, port and database for that transfer. [Local setup and sign-in](README.md#register-or-sign-in-p01).
+
+**UI sequence.** Finish P02 before UI01. Treat the current account page as a functional prototype. Use UI01–UI05 for resource discovery, account and character screens, the HUD and equipment. Complete P03 before enabling transactions in UI06–UI09. Track missing services separately from window layouts.
+
+**M04 handoff.** [SQLite checkpoints](saves.py) record the player, character, room and tile before admission or arrival confirmation. A disconnect preserves an accepted city walk on the running server. A hard restart restores the last commit with new scene and connection IDs. An open dialogue can return to the start of its lesson. Keep durable migrations and complete item and quest state in P02 and transactional reward receipts in P03.
 
 **M04 timing.** The first verified Lyceum recovery took 11.04 seconds after HTTP readiness. Stage 41 now requests Preservation map spawns directly and skips an unused shop lookup. The final run met the three-second recovery target. The grid benchmark reports the slower of two browser views per step. It excludes AO travel and measures through the frame after the rendered update.
 
@@ -123,3 +150,5 @@ The [RE:AO discovery notes](https://github.com/DzT13/ALO-RE/blob/main/docs/05-re
 | M03 | [fd135ca](https://github.com/DzT13/AngelsLoveReborn/commit/fd135ca3334d1762bee08a3773fcb9610871ddad) · Linux Python 3.12.14 and Chromium 156 | 25 tests passed, including both race orders, early timers, collisions, range, sequence gaps and a stalled writer. In Chromium Jade won the five-tile race in 931 ms including loopback delay. Both clients agreed and rejected blocked and occupied tiles. Both reconnected mid-walk. | Passed on Linux |
 | M04 grid | [ba64fa1](https://github.com/DzT13/AngelsLoveReborn/commit/ba64fa1a89b67f59e3384c793f513dc9ac2e63fd) · Linux Python 3.12.14, SQLite 3.53.1, Chromium 156 | T01–T15 passed, including dropped replies, rollback, room isolation, stale scenes, stalled reader, hard restart and both viewport sizes. 100 alternating steps to the slower rendered view. Median 31.9 ms, p95 37.6 ms, peak queue 2/8, recovery 0.287 s after HTTP readiness. | Passed on Linux |
 | M04 Lyceum | [ba64fa1](https://github.com/DzT13/AngelsLoveReborn/commit/ba64fa1a89b67f59e3384c793f513dc9ac2e63fd) · Linux Python 3.12.14, SQLite 3.53.1, Chromium 156 | 36 tests passed. Two profiles completed private tutorials. SQLite rejected a forced write and both views rolled back. Occupancy held. After process termination both resumed their own characters, positions and 18 gold in 1.340 s after HTTP readiness. Cold startup took 15.087 s separately. A new move and isolated reset passed. | Passed on Linux |
+| P01 accounts | [399a01d](https://github.com/DzT13/AngelsLoveReborn/commit/399a01dd09daf399297ca86732af9eb8c6c7fe02) · Linux, Python 3.12.14, SQLite 3.53.1, Chromium 156 | 42 tests passed, including invite races, expiry, throttling, rollback and stale session cleanup. [Browser verification](tests/verify_p01.py) registered two accounts, rejected anonymous play, incorrect login and foreign reads, actions and resets. Takeover, logout, stale cookie rejection, owner-only reset and opt-in M04 import passed. | Passed on Linux. Windows verification pending. |
+| P01 Lyceum recovery | [399a01d](https://github.com/DzT13/AngelsLoveReborn/commit/399a01dd09daf399297ca86732af9eb8c6c7fe02) · Linux, Python 3.12.14, Chromium 156 | Two authenticated accounts completed the tutorial, rolled back a failed write and recovered their own characters, positions and 18 gold after a hard restart. Recovery took 3.200 s with another verifier running and 1.901 s in isolation after HTTP readiness. Isolated cold startup took 16.686 s separately. | Functional checks passed twice. Only the isolated run met the 3 s target. |
