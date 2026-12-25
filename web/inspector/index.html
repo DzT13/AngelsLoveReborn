@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interface explorer · Angels Love Reborn</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/viewer.css">
+  <script type="module" src="/viewer.js"></script>
+</head>
+<body>
+  <header>
+    <svg class="brand" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M20 3 24 16 37 20 24 24 20 37 16 24 3 20 16 16Z" fill="currentColor"/>
+      <path d="M5 10 13 13 10 5M30 5 27 13 35 10M5 30 13 27 10 35M30 35 27 27 35 30" stroke="currentColor" stroke-width="1.8"/>
+      <path d="m20 15 4 5-4 5-4-5z" fill="#133739"/>
+    </svg>
+    <div><strong>Angels Love Reborn</strong><div class="sub">Interface explorer</div></div>
+    <nav><button id="layouts" aria-pressed="true">Windows</button><button id="sources" aria-pressed="false">Source packs</button></nav>
+    <span class="status" id="status">Reading packs…</span>
+  </header>
+  <main id="workspace">
+    <aside>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>
+        <input id="filter" type="search" placeholder="Find a name or ID" aria-label="Search all windows and controls">
+      </label>
+      <div id="entries"></div>
+      <div class="summary" id="summary"></div>
+    </aside>
+    <article>
+      <div class="toolbar">
+        <div class="heading"><h1 id="title">Opening layout…</h1><span id="dimensions"></span></div>
+        <label class="bounds"><input id="bounds" type="checkbox"> Bounds</label>
+        <div class="zoom" role="group" aria-label="Preview scale">
+          <button data-zoom="1">100%</button><button data-zoom="1.5">150%</button><button data-zoom="2">200%</button>
+        </div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="sheet"><canvas id="canvas" aria-label="Read-only layout preview"></canvas></div>
+      </div>
+      <div class="caption"><span id="hint" role="status"></span><span id="coverage"></span></div>
+      <footer>
+        <section class="details">
+          <h2>Window source</h2>
+          <dl id="meta"></dl>
+        </section>
+        <section class="controls">
+          <div class="control-title"><h2>Control states</h2>
+            <select id="control" aria-label="Inspect control"></select>
+          </div>
+          <div id="states"></div>
+          <div id="asset"></div>
+        </section>
+      </footer>
+    </article>
+  </main>
+  <main id="inventory" hidden></main>
+  <div id="error" role="alert" hidden></div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Own only the two local child processes started by the M04 verifiers."""
+"""Manage local child processes started by verification scripts."""
 import socket
 import subprocess
 import sys
@@ -16,8 +16,10 @@ class Server:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
         self.url = f'http://127.0.0.1:{port}/'
-        self.command = [sys.executable, '-u', script, '--port', str(port),
-                        '--database', str(database), *args]
+        self.command = [sys.executable, '-u', script, '--port', str(port)]
+        if database is not None:
+            self.command.extend(['--database', str(database)])
+        self.command.extend(args)
         self.process = None
 
     def start(self):

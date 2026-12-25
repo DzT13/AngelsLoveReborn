@@ -17,15 +17,23 @@ STAGES = (51, 57, 41)
 MAP_META = {}
 
 
-def prepare(client):
-    if not (SOURCE / 'server/app.py').is_file() or not (WEB / 'js/scene.js').is_file():
-        sys.exit('Missing dependencies. Run git submodule update --init --recursive')
+def client_packs(client):
+    """Shared AO1 precedence for game settings and the read-only UI viewer."""
     packs = [p for p in client.iterdir() if p.is_file() and
              re.fullmatch(r'(data1|update[0-9]*)\.pak', p.name, re.I)] if client.is_dir() else []
     by_name = {p.stem.lower(): p for p in packs}
     if not {'data1', 'update', 'update26'} <= by_name.keys():
         sys.exit('Point --client at the extracted AO1 folder containing data1.pak and the update packs.')
     names = sorted(by_name, key=lambda n: -1 if n == 'data1' else int(n[6:] or 1))
+    return {name: by_name[name] for name in names}
+
+
+def prepare(client):
+    if not (SOURCE / 'server/app.py').is_file() or not (WEB / 'js/scene.js').is_file():
+        sys.exit('Missing dependencies. Run git submodule update --init --recursive')
+    by_name = client_packs(client)
+    names = list(by_name)
+    packs = list(by_name.values())
     fingerprint = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(packs)]
     build = hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:12]
     home = LOCAL / ('ao-' + build)
